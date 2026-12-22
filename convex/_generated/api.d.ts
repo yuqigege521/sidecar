@@ -16,6 +16,8 @@ import type * as proactive from "../proactive.js";
 import type * as sidecar from "../sidecar.js";
 import type * as site from "../site.js";
 import type * as supermemory from "../supermemory.js";
+import type * as tts from "../tts.js";
+import type * as ttsStore from "../ttsStore.js";
 import type * as users from "../users.js";
 import type * as voice from "../voice.js";
 import type * as web from "../web.js";
@@ -35,6 +37,8 @@ declare const fullApi: ApiFromModules<{
   sidecar: typeof sidecar;
   site: typeof site;
   supermemory: typeof supermemory;
+  tts: typeof tts;
+  ttsStore: typeof ttsStore;
   users: typeof users;
   voice: typeof voice;
   web: typeof web;

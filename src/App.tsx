@@ -39,7 +39,7 @@ const CADENCES = [
   { label: "话痨", seconds: 5 },
 ] as const;
 
-/* ---------- spoken voice: browser speech synthesis ---------- */
+/* ---------- spoken voice: AssemblyAI TTS + browser speech synthesis ---------- */
 
 const VOICE_STYLES = [
   { id: "natural", label: "自然", rate: 1.02, pitchOffset: 0 },
@@ -50,7 +50,33 @@ const VOICE_STYLES = [
 
 type VoiceStyleId = (typeof VOICE_STYLES)[number]["id"];
 
-type VoicePrefs = { voiceURI: string; style: VoiceStyleId };
+type VoiceEngine = "assemblyai" | "browser";
+
+/** AssemblyAI Text-to-Speech voices (slugs from assemblyai.com/docs/tts/voices). */
+const AAI_VOICES = [
+  { id: "aai-hongbin", label: "Hongbin · 普通话男声", lang: "chinese" },
+  { id: "aai-heitung", label: "Hei-tung · 粤语女声", lang: "cantonese" },
+  { id: "aai-selena", label: "Selena · 英语女声（清亮）", lang: "chinese" },
+  { id: "aai-charlotte", label: "Charlotte · 英语女声（成熟）", lang: "chinese" },
+  { id: "aai-montgomery", label: "Montgomery · 英语男声（低沉）", lang: "chinese" },
+  { id: "aai-wallace", label: "Wallace · 英语男声（高音）", lang: "chinese" },
+  { id: "aai-arno", label: "Arno · 英语男声（沙哑）", lang: "chinese" },
+  { id: "aai-darla", label: "Darla · 英语女声（温暖）", lang: "chinese" },
+] as const;
+
+type VoicePrefs = {
+  engine: VoiceEngine;
+  voiceURI: string;
+  aaiVoice: string;
+  style: VoiceStyleId;
+};
+
+const DEFAULT_PREFS: VoicePrefs = {
+  engine: "assemblyai",
+  voiceURI: "",
+  aaiVoice: "aai-hongbin",
+  style: "natural",
+};
 
 function loadVoicePrefs(): VoicePrefs {
   try {
@@ -60,15 +86,27 @@ function loadVoicePrefs(): VoicePrefs {
       const style = VOICE_STYLES.some((s) => s.id === parsed.style)
         ? (parsed.style as VoiceStyleId)
         : "natural";
+      // Older saves were browser-only ({voiceURI, style}): keep that choice.
+      const engine: VoiceEngine =
+        parsed.engine === "browser" || parsed.engine === "assemblyai"
+          ? parsed.engine
+          : parsed.voiceURI
+            ? "browser"
+            : DEFAULT_PREFS.engine;
+      const aaiVoice = AAI_VOICES.some((v) => v.id === parsed.aaiVoice)
+        ? (parsed.aaiVoice as string)
+        : DEFAULT_PREFS.aaiVoice;
       return {
+        engine,
         voiceURI: typeof parsed.voiceURI === "string" ? parsed.voiceURI : "",
+        aaiVoice,
         style,
       };
     }
   } catch {
     // ignore storage failures
   }
-  return { voiceURI: "", style: "natural" };
+  return { ...DEFAULT_PREFS };
 }
 
 let voicePrefs: VoicePrefs = loadVoicePrefs();
@@ -124,13 +162,73 @@ function Elapsed({ since, until }: { since: number; until?: number }) {
   );
 }
 
-function speakText(text: string, persona: PersonaId) {
-  if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
-  const synth = window.speechSynthesis;
-  synth.cancel();
-  const utterance = new SpeechSynthesisUtterance(text);
+type TtsSpeak = (args: {
+  text: string;
+  voiceId?: string;
+  language?: string;
+}) => Promise<{ url: string | null }>;
+
+let currentAudio: HTMLAudioElement | null = null;
+let speakSeq = 0;
+
+/** Stop whatever is being spoken (browser voice or an AssemblyAI clip). */
+function stopSpeaking() {
+  speakSeq++;
+  if (typeof window !== "undefined" && "speechSynthesis" in window) {
+    window.speechSynthesis.cancel();
+  }
+  if (currentAudio) {
+    try {
+      currentAudio.pause();
+    } catch {
+      // already stopped
+    }
+    currentAudio = null;
+  }
+}
+
+/**
+ * Speak a line with the selected engine: AssemblyAI Text-to-Speech when an
+ * action is available (falls back to the browser voice if it fails).
+ */
+async function speakText(text: string, persona: PersonaId, tts?: TtsSpeak) {
+  stopSpeaking();
+  const seq = speakSeq;
   const style =
     VOICE_STYLES.find((s) => s.id === voicePrefs.style) ?? VOICE_STYLES[0];
+
+  if (voicePrefs.engine === "assemblyai" && tts) {
+    const voice =
+      AAI_VOICES.find((v) => v.id === voicePrefs.aaiVoice) ?? AAI_VOICES[0];
+    try {
+      const result = await tts({
+        text,
+        voiceId: voice.id,
+        language: voice.lang,
+      });
+      if (seq !== speakSeq) return; // superseded by a newer line or a stop
+      if (result.url) {
+        const audio = new Audio(result.url);
+        audio.playbackRate = style.rate;
+        currentAudio = audio;
+        audio.onended = () => {
+          if (currentAudio === audio) currentAudio = null;
+        };
+        await audio.play().catch(() => undefined);
+        return;
+      }
+    } catch (error) {
+      console.warn(
+        "AssemblyAI TTS failed, falling back to browser voice:",
+        error,
+      );
+      if (seq !== speakSeq) return;
+    }
+  }
+  if (seq !== speakSeq) return;
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+  const synth = window.speechSynthesis;
+  const utterance = new SpeechSynthesisUtterance(text);
   const voices = synth.getVoices();
   const chosen = voicePrefs.voiceURI
     ? voices.find((voice) => voice.voiceURI === voicePrefs.voiceURI)
@@ -624,7 +722,7 @@ function TalkPanel({
   const beginTalk = async () => {
     if (!live || wantRecordingRef.current) return;
     wantRecordingRef.current = true;
-    window.speechSynthesis?.cancel();
+    stopSpeaking();
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       if (!wantRecordingRef.current) {
@@ -755,11 +853,13 @@ function TalkPanel({
 /* ---------- voice style picker ---------- */
 
 function VoicePicker({ persona }: { persona: PersonaId }) {
+  const ttsSpeak = useAction(api.tts.speak);
   const [open, setOpen] = useState(false);
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>(() =>
     availableVoices(),
   );
   const [prefs, setPrefs] = useState<VoicePrefs>(() => voicePrefs);
+  const [previewing, setPreviewing] = useState(false);
 
   useEffect(() => {
     if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
@@ -778,6 +878,22 @@ function VoicePicker({ persona }: { persona: PersonaId }) {
   const styleLabel =
     VOICE_STYLES.find((s) => s.id === prefs.style)?.label ?? "自然";
   const chosenVoice = voices.find((v) => v.voiceURI === prefs.voiceURI);
+  const aaiVoice =
+    AAI_VOICES.find((v) => v.id === prefs.aaiVoice) ?? AAI_VOICES[0];
+  const pillLabel =
+    prefs.engine === "assemblyai"
+      ? `${aaiVoice.label.split(" · ")[0]} · TTS`
+      : `${chosenVoice ? chosenVoice.name.replace(/ - .*$/, "") : "浏览器声音"}`;
+
+  const preview = async () => {
+    if (previewing) return;
+    setPreviewing(true);
+    try {
+      await speakText("你好呀，是这样的声音，还可以吗？", persona, ttsSpeak);
+    } finally {
+      setPreviewing(false);
+    }
+  };
 
   return (
     <div className="relative">
@@ -785,40 +901,98 @@ function VoicePicker({ persona }: { persona: PersonaId }) {
         type="button"
         onClick={() => setOpen(!open)}
         aria-expanded={open}
-        className="inline-flex max-w-[11rem] items-center gap-1.5 rounded-full border border-[#e3ddd2] bg-white px-2.5 py-1 text-[11px] font-medium text-[#4b4f57] transition hover:border-[#101114]"
+        className="inline-flex max-w-[12rem] items-center gap-1.5 rounded-full border border-[#e3ddd2] bg-white px-2.5 py-1 text-[11px] font-medium text-[#4b4f57] transition hover:border-[#101114]"
       >
         <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[#101114]" />
-        <span className="truncate">
-          {`${chosenVoice ? chosenVoice.name.replace(/ - .*$/, "") : "声音"} · ${styleLabel}`}
-        </span>
+        <span className="truncate">{`${pillLabel} · ${styleLabel}`}</span>
       </button>
       {open && (
-        <div className="anim-fade absolute right-0 top-[calc(100%+8px)] z-30 w-72 rounded-2xl border border-[#e3ddd2] bg-white p-3.5 shadow-[0_24px_50px_-20px_rgba(16,17,20,.35)]">
-          <p className="text-[11px] font-semibold text-[#101114]">
-            朗读声音
-            <span className="ml-1 font-normal text-[#9a958a]">由浏览器提供</span>
-          </p>
-          <select
-            value={prefs.voiceURI}
-            onChange={(event) =>
-              update({ ...prefs, voiceURI: event.target.value })
-            }
-            aria-label="选择朗读声音"
-            className="mt-1.5 w-full rounded-xl border border-[#ddd6ca] bg-white px-2.5 py-1.5 text-xs text-[#101114] focus:border-[#101114] focus:outline-none"
-          >
-            <option value="">自动（优先中文声音）</option>
-            {voices.map((voice) => (
-              <option key={voice.voiceURI} value={voice.voiceURI}>
-                {voice.name} · {voice.lang}
-              </option>
+        <div className="anim-fade absolute right-0 top-[calc(100%+8px)] z-30 w-80 rounded-2xl border border-[#e3ddd2] bg-white p-3.5 shadow-[0_24px_50px_-20px_rgba(16,17,20,.35)]">
+          <p className="text-[11px] font-semibold text-[#101114]">朗读引擎</p>
+          <div className="mt-1.5 flex gap-1.5">
+            {(
+              [
+                { id: "assemblyai", label: "AssemblyAI TTS" },
+                { id: "browser", label: "浏览器语音" },
+              ] as const
+            ).map((engine) => (
+              <button
+                key={engine.id}
+                type="button"
+                onClick={() => update({ ...prefs, engine: engine.id })}
+                aria-pressed={prefs.engine === engine.id}
+                className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
+                  prefs.engine === engine.id
+                    ? "bg-[#101114] text-white"
+                    : "border border-[#e3ddd2] bg-white text-[#6b6e76] hover:text-[#101114]"
+                }`}
+              >
+                {engine.label}
+              </button>
             ))}
-          </select>
-          {voices.length === 0 && (
-            <p className="mt-1.5 text-[11px] text-[#9a958a]">
-              这个浏览器还没报告可用声音，先点「试听一句」看看。
-            </p>
+          </div>
+
+          {prefs.engine === "assemblyai" ? (
+            <>
+              <p className="mt-3 text-[11px] font-semibold text-[#101114]">
+                声音
+                <span className="ml-1 font-normal text-[#9a958a]">
+                  AssemblyAI 文本转语音
+                </span>
+              </p>
+              <select
+                value={prefs.aaiVoice}
+                onChange={(event) =>
+                  update({ ...prefs, aaiVoice: event.target.value })
+                }
+                aria-label="选择 AssemblyAI 声音"
+                className="mt-1.5 w-full rounded-xl border border-[#ddd6ca] bg-white px-2.5 py-1.5 text-xs text-[#101114] focus:border-[#101114] focus:outline-none"
+              >
+                {AAI_VOICES.map((voice) => (
+                  <option key={voice.id} value={voice.id}>
+                    {voice.label}
+                  </option>
+                ))}
+              </select>
+              <p className="mt-1.5 text-[11px] leading-relaxed text-[#9a958a]">
+                更多声音可以在 AssemblyAI 控制台的 Text to Speech 库里找到；告诉我想要的，我加进列表。
+              </p>
+            </>
+          ) : (
+            <>
+              <p className="mt-3 text-[11px] font-semibold text-[#101114]">
+                声音
+                <span className="ml-1 font-normal text-[#9a958a]">由浏览器提供</span>
+              </p>
+              <select
+                value={prefs.voiceURI}
+                onChange={(event) =>
+                  update({ ...prefs, voiceURI: event.target.value })
+                }
+                aria-label="选择朗读声音"
+                className="mt-1.5 w-full rounded-xl border border-[#ddd6ca] bg-white px-2.5 py-1.5 text-xs text-[#101114] focus:border-[#101114] focus:outline-none"
+              >
+                <option value="">自动（优先中文声音）</option>
+                {voices.map((voice) => (
+                  <option key={voice.voiceURI} value={voice.voiceURI}>
+                    {voice.name} · {voice.lang}
+                  </option>
+                ))}
+              </select>
+              {voices.length === 0 && (
+                <p className="mt-1.5 text-[11px] text-[#9a958a]">
+                  这个浏览器还没报告可用声音，先点「试听一句」看看。
+                </p>
+              )}
+            </>
           )}
-          <p className="mt-3 text-[11px] font-semibold text-[#101114]">风格</p>
+
+          <p className="mt-3 text-[11px] font-semibold text-[#101114]">
+            风格
+            <span className="ml-1 font-normal text-[#9a958a]">
+              {prefs.engine === "assemblyai" ? "调整播放速度" : "语速 / 音调"}
+            </span>
+          </p>
           <div className="mt-1.5 flex flex-wrap gap-1.5">
             {VOICE_STYLES.map((style) => (
               <button
@@ -838,12 +1012,11 @@ function VoicePicker({ persona }: { persona: PersonaId }) {
           </div>
           <button
             type="button"
-            onClick={() =>
-              speakText("你好呀，是这样的声音，还可以吗？", persona)
-            }
-            className="mt-3 w-full rounded-full border border-[#e3ddd2] bg-white px-3 py-1.5 text-xs font-medium text-[#101114] transition hover:border-[#101114]"
+            disabled={previewing}
+            onClick={() => void preview()}
+            className="mt-3 w-full rounded-full border border-[#e3ddd2] bg-white px-3 py-1.5 text-xs font-medium text-[#101114] transition hover:border-[#101114] disabled:opacity-50"
           >
-            试听一句
+            {previewing ? "正在合成…" : "试听一句"}
           </button>
         </div>
       )}
@@ -951,6 +1124,7 @@ function Feed({
   onToast: (message: string) => void;
 }) {
   const live = session.status === "live";
+  const ttsSpeak = useAction(api.tts.speak);
   const remarks = useQuery(api.sidecar.listRemarks, {
     sessionId: session._id,
   });
@@ -984,7 +1158,7 @@ function Feed({
         remark.role === "agent" &&
         !remark.text.startsWith("⚠️")
       ) {
-        speakText(remark.text, session.persona);
+        void speakText(remark.text, session.persona, ttsSpeak);
       }
     }
   }, [remarks, session._id, session.persona, live, muted]);
@@ -1024,7 +1198,7 @@ function Feed({
               onClick={() => {
                 const next = !muted;
                 setMuted(next);
-                if (next) window.speechSynthesis?.cancel();
+                if (next) stopSpeaking();
               }}
               className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
                 muted
@@ -1359,7 +1533,7 @@ function VoiceChatPanel({
             setStatus("listening");
           } else if (msg.type === "SpeechStarted") {
             // Barge-in: the user started talking, so stop the agent's voice.
-            window.speechSynthesis?.cancel();
+            stopSpeaking();
           } else if (msg.type === "Turn") {
             if (typeof msg.transcript === "string") setCaption(msg.transcript);
             if (
@@ -1407,7 +1581,7 @@ function VoiceChatPanel({
   const stop = () => {
     stopRef.current?.();
     setStatus("idle");
-    window.speechSynthesis?.cancel();
+    stopSpeaking();
   };
 
   const statusText =

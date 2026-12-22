@@ -98,4 +98,11 @@ export default defineSchema({
     storageId: v.id("_storage"),
     contentType: v.string(),
   }).index("by_path", ["path"]),
+
+  // Synthesized speech clips (AssemblyAI TTS), cached per voice + text.
+  ttsClips: defineTable({
+    key: v.string(),
+    storageId: v.id("_storage"),
+    createdAt: v.number(),
+  }).index("by_key", ["key"]),
 });

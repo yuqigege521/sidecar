@@ -13,13 +13,13 @@
 - **Auth:** none
 - **AI models:** gpt-4o-mini (code default in `convex/llm.ts`; the deployment picks the real model through `OPENAI_MODEL`)
 - **Started:** 2026-12-22T21:10:58Z
-- **Last updated:** 2026-12-22T23:17:05Z
+- **Last updated:** 2026-12-22T23:28:39Z
 
 ## Partner evidence
 
 - **Convex:** schema, queries, mutations, actions, HTTP actions serving the built frontend, file storage for screenshots, voice clips and site files, scheduled follow-ups, proactive cron, full-text search, realtime feed, agent component (`convex/schema.ts`, `convex/sidecar.ts`, `convex/ai.ts`, `convex/proactive.ts`, `convex/crons.ts`, `convex/convex.config.ts`, `convex/http.ts`, `convex/site.ts`, `src/App.tsx`)
 - **Firecrawl:** web search for chat research and proactive topic material (`convex/web.ts`, `convex/ai.ts`, `convex/proactive.ts`)
-- **AssemblyAI:** realtime streaming transcription over the v3 WebSocket with temporary tokens for voice chat, plus one-shot push-to-talk transcription (`convex/voice.ts`, `src/App.tsx`)
+- **AssemblyAI:** realtime streaming transcription over the v3 WebSocket with temporary tokens for voice chat, one-shot push-to-talk transcription, and text-to-speech for spoken replies (`convex/voice.ts`, `convex/tts.ts`, `convex/ttsStore.ts`, `src/App.tsx`)
 - **Supermemory:** user profile and memory writes through the namespace API, key configured on the deployment (`convex/supermemory.ts`, `convex/ai.ts`, `convex/proactive.ts`)
 
 ## Log
@@ -44,3 +44,6 @@ Replaced every emoji in the UI with hand-drawn 24px stroke SVG icons (shared str
 
 ### 2026-12-22
 Added a voice style picker to the chat feed: a pill in the feed header opens a popover listing every voice the browser's speech synthesis reports (Chinese voices first) plus four delivery styles (自然 / 低沉 / 清亮 / 连珠炮 — rate and pitch presets) and a 试听一句 preview button; the choice is stored in `localStorage` (`sidecar_voice`) and applied by `speakText` on top of the persona pitch. Republished and verified live in a headless browser: 7 voices listed, switching to 低沉 updates the pill and persists (`src/App.tsx`, `docs/screenshots/`).
+
+### 2026-12-22
+Switched spoken replies to AssemblyAI Text-to-Speech (the browser voice stays as a fallback): a new `tts.speak` action posts the line to `tts.us.assemblyai.com/v1/speech` (wav, language chinese/cantonese), stores the audio in Convex file storage and caches it in a `ttsClips` table keyed by voice + language + text, so repeated lines are not billed twice. The voice pill now has a 朗读引擎 switch (AssemblyAI TTS / 浏览器语音), 8 AssemblyAI voices (Hongbin 普通话, Hei-tung 粤语, Selena, Charlotte, Montgomery, Wallace, Arno, Darla), the four style presets scale playback rate, and barge-in stops the audio clip as well as speech synthesis. Verified live in a headless browser: the picker lists the voices, 试听一句 fetches the cached clip, engine choice persists (`convex/tts.ts`, `convex/ttsStore.ts`, `convex/schema.ts`, `src/App.tsx`, `README.md`, `docs/screenshots/voice-picker.png`).
