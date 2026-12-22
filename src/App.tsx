@@ -4,34 +4,10 @@ import { api } from "../convex/_generated/api";
 import type { Doc, Id } from "../convex/_generated/dataModel";
 
 const PERSONAS = [
-  {
-    id: "friend",
-    label: "老友",
-    emoji: "🫂",
-    desc: "聊心事、陪玩、什么都能聊",
-    tile: "bg-gradient-to-br from-violet-500 to-fuchsia-500",
-  },
-  {
-    id: "roast",
-    label: "损友",
-    emoji: "😏",
-    desc: "嘴替吐槽，损但不恶毒",
-    tile: "bg-gradient-to-br from-orange-500 to-rose-500",
-  },
-  {
-    id: "commentator",
-    label: "解说员",
-    emoji: "🎙️",
-    desc: "实时解说你的操作",
-    tile: "bg-gradient-to-br from-sky-500 to-cyan-400",
-  },
-  {
-    id: "coach",
-    label: "教练",
-    emoji: "🧢",
-    desc: "先损一句，再给建议",
-    tile: "bg-gradient-to-br from-emerald-500 to-teal-400",
-  },
+  { id: "friend", label: "老友", emoji: "🫂", desc: "聊心事、陪玩、什么都能聊" },
+  { id: "roast", label: "损友", emoji: "😏", desc: "嘴替吐槽，损但不恶毒" },
+  { id: "commentator", label: "解说员", emoji: "🎙️", desc: "实时解说你的操作" },
+  { id: "coach", label: "教练", emoji: "🧢", desc: "先损一句，再给建议" },
 ] as const;
 
 type PersonaId = (typeof PERSONAS)[number]["id"];
@@ -41,6 +17,13 @@ const PERSONA_BY_ID: Record<PersonaId, (typeof PERSONAS)[number]> = {
   roast: PERSONAS[1],
   commentator: PERSONAS[2],
   coach: PERSONAS[3],
+};
+
+const PERSONA_PAL: Record<PersonaId, string> = {
+  friend: "pal-friend",
+  roast: "pal-roast",
+  commentator: "pal-commentator",
+  coach: "pal-coach",
 };
 
 const PERSONA_PITCH: Record<PersonaId, number> = {
@@ -56,7 +39,7 @@ const CADENCES = [
   { label: "话痨", seconds: 5 },
 ] as const;
 
-const FEATURES = ["🎙 语音实时对话", "🖥 屏幕感知", "🧠 长期记忆", "🔭 主动找话题", "🔎 联网搜索"];
+const FEATURES = ["语音实时对话", "屏幕感知", "长期记忆", "主动找话题", "联网搜索"];
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -77,7 +60,7 @@ function Elapsed({ since, until }: { since: number; until?: number }) {
   }, [until]);
   const end = until ?? now;
   return (
-    <span className="rounded-lg border border-white/10 bg-white/[.04] px-2.5 py-1 font-mono text-[13px] tabular-nums text-slate-300">
+    <span className="mono rounded-full border border-[#e3ddd2] bg-white/70 px-2.5 py-1 text-[13px] text-[#4b4f57]">
       {formatClock((end - since) / 1000)}
     </span>
   );
@@ -115,42 +98,52 @@ async function uploadBlob(
   return storageId;
 }
 
-/* ---------- decorative chrome ---------- */
+/* ---------- primitive visuals ---------- */
 
-function Stage() {
+function Orb({
+  size,
+  pal = "pal-friend",
+  className = "",
+  children,
+}: {
+  size: number;
+  pal?: string;
+  className?: string;
+  children?: React.ReactNode;
+}) {
   return (
-    <div className="stage" aria-hidden="true">
-      <div className="stage-grid" />
-      <div className="blob anim-blob-1 -left-40 -top-48 h-[36rem] w-[36rem] bg-violet-600/45" />
-      <div className="blob anim-blob-2 -right-36 top-[6%] h-[30rem] w-[30rem] bg-cyan-500/25" />
-      <div className="blob anim-blob-3 bottom-[-16%] left-[30%] h-[34rem] w-[34rem] bg-fuchsia-500/20" />
+    <div
+      className={`orb ${pal} ${className}`}
+      style={{ width: size, height: size }}
+      aria-hidden={children ? undefined : true}
+    >
+      {children}
     </div>
   );
 }
 
-function BrandMark({ size = 36 }: { size?: number }) {
+function MicIcon({ size = 26, color = "#101114" }: { size?: number; color?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" width={size} height={size} fill="none" aria-hidden="true">
+      <rect x="9" y="3" width="6" height="11" rx="3" fill={color} />
+      <path
+        d="M5 11a7 7 0 0 0 14 0"
+        stroke={color}
+        strokeWidth="2"
+        strokeLinecap="round"
+      />
+      <path d="M12 18v3" stroke={color} strokeWidth="2" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function BrandMark({ size = 22 }: { size?: number }) {
   return (
     <span
-      className="inline-grid shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-violet-500 via-indigo-500 to-cyan-400 shadow-[0_10px_30px_-8px_rgba(124,92,255,.85)]"
+      className="orb pal-friend inline-block shrink-0"
       style={{ width: size, height: size }}
       aria-hidden="true"
-    >
-      <svg
-        viewBox="0 0 24 24"
-        width={Math.round(size * 0.58)}
-        height={Math.round(size * 0.58)}
-        fill="none"
-      >
-        <path
-          d="M4 14v-2a8 8 0 0 1 16 0v2"
-          stroke="white"
-          strokeWidth="2"
-          strokeLinecap="round"
-        />
-        <rect x="3" y="13" width="4" height="7" rx="2" fill="white" />
-        <rect x="17" y="13" width="4" height="7" rx="2" fill="white" />
-      </svg>
-    </span>
+    />
   );
 }
 
@@ -160,6 +153,43 @@ function Equalizer({ live }: { live: boolean }) {
       {[0, 1, 2, 3, 4].map((index) => (
         <span key={index} style={{ animationDelay: `${index * 0.12}s` }} />
       ))}
+    </div>
+  );
+}
+
+/** The hero row of glowing orbs (like the voice AI landing pages). */
+function OrbHero({ centerPal = "pal-friend", active }: { centerPal?: string; active?: boolean }) {
+  const sizes = [64, 112, 176, 96, 56];
+  return (
+    <div className="orb-grid gap-4 sm:gap-7" aria-hidden="true">
+      {sizes.map((size, index) => {
+        const isCenter = index === 2;
+        const isSide = index === 1 || index === 3;
+        return (
+          <div key={index} className={isCenter ? "relative" : ""}>
+            {isCenter && active && (
+              <span className="orb-ring anim-ring absolute inset-0" />
+            )}
+            <Orb
+              size={size}
+              pal={isCenter ? centerPal : isSide ? "pal-friend" : "pal-commentator"}
+              className={
+                isCenter
+                  ? "anim-orb"
+                  : isSide
+                    ? "opacity-95"
+                    : "opacity-70 blur-[1px]"
+              }
+            >
+              {isCenter ? (
+                <span className="grid h-[38%] w-[38%] place-items-center rounded-full bg-white shadow-[0_8px_20px_-6px_rgba(16,17,20,.35)]">
+                  <MicIcon size={Math.round(size * 0.19)} />
+                </span>
+              ) : null}
+            </Orb>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -272,37 +302,31 @@ function ScreenPanel({
   };
 
   return (
-    <section className="glass rounded-3xl p-5">
+    <section className="card p-5 sm:p-6">
       <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <span className="grid h-10 w-10 place-items-center rounded-xl bg-gradient-to-br from-sky-500 to-cyan-400 text-lg shadow-lg">
-            🖵
-          </span>
-          <div>
-            <h2 className="text-sm font-bold text-white">屏幕感知</h2>
-            <p className="text-[11px] text-slate-500">
-              共享后自动抓拍，让它知道你在看什么
-            </p>
-          </div>
+        <div>
+          <h2 className="text-[15px] font-bold tracking-tight text-[#101114]">
+            屏幕感知
+          </h2>
+          <p className="mt-0.5 text-xs text-[#7c8088]">
+            共享后每几秒自动抓拍，让它知道你在看什么
+          </p>
         </div>
         {sharing ? (
-          <button
-            onClick={stopShare}
-            className="btn-ghost rounded-xl px-3 py-1.5 text-xs font-medium"
-          >
+          <button onClick={stopShare} className="btn-line px-3.5 py-1.5 text-xs">
             停止共享
           </button>
         ) : (
           <button
             onClick={startShare}
             disabled={!live}
-            className="btn-primary rounded-xl px-3.5 py-2 text-xs font-bold"
+            className="btn-dark px-4 py-2 text-xs"
           >
             选择屏幕
           </button>
         )}
       </div>
-      <div className="relative mt-4 aspect-video w-full overflow-hidden rounded-2xl border border-white/10 bg-black/50">
+      <div className="relative mt-4 aspect-video w-full overflow-hidden rounded-2xl border border-[#e3ddd2] bg-[#faf8f4]">
         <video
           ref={videoRef}
           muted
@@ -311,19 +335,23 @@ function ScreenPanel({
           className={`h-full w-full object-contain ${sharing ? "" : "hidden"}`}
         />
         {sharing && (
-          <span className="absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-full bg-black/70 px-2.5 py-1 text-[10px] font-semibold text-rose-300 backdrop-blur">
-            <span className="anim-dot h-1.5 w-1.5 rounded-full bg-rose-400" />
+          <span className="absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-full bg-[#101114]/85 px-2.5 py-1 text-[10px] font-semibold text-white">
+            <span className="anim-breathe h-1.5 w-1.5 rounded-full bg-rose-400" />
             共享中
           </span>
         )}
         {!sharing && (
           <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center">
-            <span className="grid h-12 w-12 place-items-center rounded-2xl border border-white/10 bg-white/[.04] text-xl">
-              🖥
-            </span>
-            <p className="text-sm text-slate-400">还没有共享屏幕</p>
-            <p className="text-[11px] leading-relaxed text-slate-600">
-              点右上角「选择屏幕」，让浏览器选整个屏幕、某个窗口或标签页；共享后会立刻抓第一帧
+            <div className="flex items-end gap-1" aria-hidden="true">
+              <span className="h-3 w-3 rounded-full bg-[#e9e3d8]" />
+              <span className="h-6 w-6 rounded-full bg-[#ded7c9]" />
+              <span className="h-9 w-9 rounded-full bg-[#d2cabb]" />
+            </div>
+            <p className="mt-1 text-sm font-medium text-[#4b4f57]">
+              还没有共享屏幕
+            </p>
+            <p className="max-w-xs text-[11px] leading-relaxed text-[#8a867c]">
+              点右上角「选择屏幕」，选整个屏幕、某个窗口或标签页；共享后会立刻抓第一帧
             </p>
           </div>
         )}
@@ -332,26 +360,26 @@ function ScreenPanel({
         <button
           onClick={() => void captureFrame()}
           disabled={!live || capturing}
-          className="btn-emerald rounded-xl px-4 py-2 text-sm font-bold"
+          className="btn-dark px-4 py-2 text-sm"
         >
           {capturing ? "它正在看…" : "让它看一眼"}
         </button>
         <div
-          className="flex items-center gap-1 rounded-xl border border-white/[.07] bg-white/[.03] p-1 text-[11px]"
+          className="flex items-center gap-1 rounded-full border border-[#e3ddd2] bg-white/70 p-1 text-[11px]"
           role="group"
           aria-label="自动抓拍频率"
         >
-          <span className="px-1.5 text-slate-500">自动</span>
+          <span className="px-2 text-[#8a867c]">自动</span>
           {CADENCES.map((cadence, index) => (
             <button
               key={cadence.label}
               onClick={() => setCadenceIndex(index)}
               disabled={!live}
               aria-pressed={cadenceIndex === index}
-              className={`rounded-lg px-2 py-1 font-medium transition ${
+              className={`rounded-full px-2.5 py-1 font-medium transition ${
                 cadenceIndex === index
-                  ? "bg-violet-500/85 text-white shadow"
-                  : "text-slate-400 hover:text-slate-200"
+                  ? "bg-[#101114] text-white"
+                  : "text-[#6b6e76] hover:text-[#101114]"
               }`}
             >
               {cadence.seconds === 0 ? "静默" : `${cadence.seconds}s`}
@@ -359,7 +387,7 @@ function ScreenPanel({
           ))}
         </div>
       </div>
-      <p className="mt-3 text-[11px] leading-relaxed text-slate-600">
+      <p className="mt-3 text-[11px] leading-relaxed text-[#9a958a]">
         截图只存在你自己的 Convex 部署里，用于这次对话和回看；共享时浏览器顶部会显示提示。
       </p>
     </section>
@@ -478,10 +506,12 @@ function TalkPanel({
   }, []);
 
   return (
-    <section className="glass rounded-3xl p-5">
+    <section className="card p-5 sm:p-6">
       <div className="flex items-center justify-between">
-        <h2 className="text-sm font-bold text-white">按住说话 · 或打字</h2>
-        <span className="text-[11px] text-slate-500">AssemblyAI 听写</span>
+        <h2 className="text-[15px] font-bold tracking-tight text-[#101114]">
+          按住说话 · 或打字
+        </h2>
+        <span className="text-[11px] text-[#9a958a]">AssemblyAI 听写</span>
       </div>
       <button
         type="button"
@@ -502,10 +532,10 @@ function TalkPanel({
         onKeyUp={(event) => {
           if (event.key === " " || event.key === "Enter") endTalk();
         }}
-        className={`mt-3 w-full select-none rounded-2xl px-4 py-4 text-center text-sm font-bold transition ${
+        className={`mt-3 w-full select-none rounded-full px-4 py-3.5 text-center text-sm font-semibold transition ${
           recording
-            ? "scale-[0.99] bg-rose-500 text-white shadow-[0_16px_44px_-14px_rgba(244,63,94,.9)]"
-            : "btn-ghost"
+            ? "bg-rose-600 text-white shadow-[0_14px_30px_-14px_rgba(225,29,72,.8)]"
+            : "btn-line"
         } disabled:opacity-40`}
       >
         {transcribing
@@ -526,17 +556,17 @@ function TalkPanel({
           onChange={(event) => setText(event.target.value)}
           disabled={!live || sending}
           placeholder="或者直接打字和它聊…"
-          className="glass-input min-w-0 flex-1"
+          className="field min-w-0 flex-1"
         />
         <button
           type="submit"
           disabled={!live || sending || !text.trim()}
-          className="btn-primary rounded-xl px-4 py-2 text-sm font-bold"
+          className="btn-dark px-4 py-2 text-sm"
         >
           发送
         </button>
       </form>
-      <p className="mt-2.5 text-[11px] text-slate-600">
+      <p className="mt-3 text-[11px] text-[#9a958a]">
         松手后它会带着最近的屏幕截图和记忆回你一句，并用语音念出来。
       </p>
     </section>
@@ -557,8 +587,8 @@ function RemarkCard({
   const meta = PERSONA_BY_ID[persona];
   if (remark.role === "user") {
     return (
-      <div className="anim-fade-up flex justify-end">
-        <div className="max-w-[85%] rounded-2xl rounded-br-md bg-gradient-to-br from-indigo-500 to-violet-500 px-4 py-2.5 text-sm leading-relaxed text-white shadow-[0_12px_32px_-14px_rgba(99,102,241,.9)]">
+      <div className="anim-rise flex justify-end">
+        <div className="max-w-[85%] rounded-3xl rounded-br-lg bg-[#101114] px-4 py-2.5 text-sm leading-relaxed text-white">
           {remark.text}
         </div>
       </div>
@@ -568,47 +598,48 @@ function RemarkCard({
   const isSummary = remark.kind === "summary";
   const isProactive = remark.kind === "proactive";
   const bubbleClass = isError
-    ? "border-amber-400/35 bg-amber-500/10 text-amber-100"
+    ? "border-amber-300/70 bg-amber-50 text-amber-900"
     : isSummary
-      ? "border-emerald-400/35 bg-emerald-500/10 text-emerald-50"
+      ? "border-emerald-300/70 bg-emerald-50 text-emerald-950"
       : isProactive
-        ? "border-violet-400/40 bg-violet-500/12 text-violet-50"
-        : "border-white/[.07] bg-white/[.04] text-slate-100";
+        ? "border-violet-300/70 bg-violet-50 text-violet-950"
+        : "border-[#e7e2d8] bg-white text-[#101114]";
   const chip =
-    "rounded-full border border-white/10 bg-black/25 px-2 py-0.5 text-[10px] font-medium text-slate-300";
+    "rounded-full border border-[#e3ddd2] bg-white px-2 py-0.5 text-[10px] font-medium text-[#6b6e76]";
   return (
-    <div className="anim-fade-up flex gap-3">
-      <div
-        className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-base shadow-lg ${meta.tile}`}
-        aria-hidden="true"
-      >
-        {isSummary ? "🏁" : meta.emoji}
+    <div className="anim-rise flex gap-2.5">
+      <div className="mt-0.5 shrink-0">
+        <Orb size={30} pal={PERSONA_PAL[persona]}>
+          <span className="text-[13px]" aria-hidden="true">
+            {isSummary ? "🏁" : meta.emoji}
+          </span>
+        </Orb>
       </div>
       <div
-        className={`min-w-0 flex-1 rounded-2xl rounded-tl-md border px-4 py-2.5 text-sm ${bubbleClass}`}
+        className={`min-w-0 flex-1 rounded-3xl rounded-tl-lg border px-4 py-2.5 text-sm ${bubbleClass}`}
       >
         <div className="mb-1 flex flex-wrap items-center gap-1.5">
           {remark.kind === "greeting" && <span className={chip}>开场</span>}
           {remark.kind === "reply" && <span className={chip}>接话</span>}
           {isProactive && (
-            <span className="rounded-full border border-violet-300/40 bg-violet-500/25 px-2 py-0.5 text-[10px] font-semibold text-violet-100">
+            <span className="rounded-full border border-violet-300 bg-violet-100 px-2 py-0.5 text-[10px] font-semibold text-violet-700">
               ✨ 主动搭话
             </span>
           )}
           {isSummary && (
-            <span className="rounded-full border border-emerald-300/40 bg-emerald-500/20 px-2 py-0.5 text-[10px] font-semibold text-emerald-100">
+            <span className="rounded-full border border-emerald-300 bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
               收尾记分卡
             </span>
           )}
           {remark.score !== undefined && !isError && (
-            <span className="rounded-full border border-amber-300/30 bg-amber-400/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-200">
+            <span className="mono rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
               节目效果 {remark.score}/10
             </span>
           )}
           {remark.tags?.map((tag) => (
             <span
               key={tag}
-              className="rounded-full bg-white/[.06] px-2 py-0.5 text-[10px] text-slate-400"
+              className="rounded-full bg-[#f1ede5] px-2 py-0.5 text-[10px] text-[#6b6e76]"
             >
               #{tag}
             </span>
@@ -622,7 +653,7 @@ function RemarkCard({
             <img
               src={snapshotUrl}
               alt="当时的屏幕"
-              className="mt-2.5 max-h-28 rounded-xl border border-white/10 object-cover transition hover:border-violet-400/70"
+              className="mt-2.5 max-h-28 rounded-xl border border-[#e3ddd2] object-cover transition hover:border-[#101114]"
             />
           </a>
         )}
@@ -695,13 +726,15 @@ function Feed({
   );
 
   return (
-    <section className="glass flex min-h-0 flex-col rounded-3xl p-5">
+    <section className="card flex min-h-0 flex-col p-5 sm:p-6">
       <div className="mb-3 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <h2 className="text-sm font-bold text-white">
+          <h2 className="text-[15px] font-bold tracking-tight text-[#101114]">
             {live ? "实时聊天" : "聊天记录"}
           </h2>
-          {live && <span className="anim-dot h-2 w-2 rounded-full bg-emerald-400" />}
+          {live && (
+            <span className="anim-breathe h-2 w-2 rounded-full bg-emerald-500" />
+          )}
         </div>
         <div className="flex items-center gap-2">
           {live && (
@@ -714,14 +747,14 @@ function Feed({
               }}
               className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
                 muted
-                  ? "border-white/10 bg-white/[.04] text-slate-400"
-                  : "border-violet-400/40 bg-violet-500/15 text-violet-200"
+                  ? "border-[#e3ddd2] bg-white text-[#8a867c]"
+                  : "border-[#101114]/20 bg-[#101114] text-white"
               }`}
             >
-              {muted ? "🔇 已静音" : "🔊 自动朗读"}
+              {muted ? "已静音" : "自动朗读"}
             </button>
           )}
-          <span className="text-[11px] text-slate-500">
+          <span className="text-[11px] text-[#9a958a]">
             {totalScore.length} 条点评
           </span>
         </div>
@@ -731,16 +764,18 @@ function Feed({
           value={term}
           onChange={(event) => setTerm(event.target.value)}
           placeholder="搜索这场里说过的词…"
-          className="glass-input mb-3"
+          className="field mb-3"
         />
       )}
-      <div className="scroll-thin flex max-h-[30rem] min-h-[17rem] flex-col gap-4 overflow-y-auto pr-1.5">
+      <div className="scroll-thin flex max-h-[30rem] min-h-[17rem] flex-col gap-3.5 overflow-y-auto pr-1.5">
         {shown.length === 0 && (
-          <div className="my-auto flex flex-col items-center gap-2 text-center">
-            <span className="text-2xl" aria-hidden="true">
-              💬
-            </span>
-            <p className="text-sm text-slate-500">
+          <div className="my-auto flex flex-col items-center gap-3 text-center">
+            <div className="orb-grid" aria-hidden="true">
+              <Orb size={52} pal="pal-friend" className="anim-orb" />
+              <Orb size={30} pal="pal-commentator" />
+              <Orb size={38} pal="pal-roast" />
+            </div>
+            <p className="max-w-xs text-sm text-[#7c8088]">
               {term.trim()
                 ? "没有匹配的点评。"
                 : live
@@ -763,8 +798,8 @@ function Feed({
         ))}
       </div>
       {snapshots && snapshots.length > 0 && (
-        <div className="mt-4 flex items-center gap-2 overflow-x-auto border-t border-white/[.06] pt-3">
-          <span className="shrink-0 text-[11px] text-slate-500">
+        <div className="mt-4 flex items-center gap-2 overflow-x-auto border-t border-[#ece7dd] pt-3">
+          <span className="shrink-0 text-[11px] text-[#9a958a]">
             它看过的 {snapshots.length} 张屏幕
           </span>
           {snapshots.map((snapshot) =>
@@ -779,7 +814,7 @@ function Feed({
                 <img
                   src={snapshot.url}
                   alt="屏幕快照"
-                  className="h-12 w-20 rounded-lg border border-white/10 object-cover transition hover:border-violet-400/80"
+                  className="h-12 w-20 rounded-lg border border-[#e3ddd2] object-cover transition hover:border-[#101114]"
                 />
               </a>
             ) : null,
@@ -801,32 +836,37 @@ function MemoriesPanel({ userId }: { userId: Id<"users"> }) {
     kind === "event" ? "事件" : kind === "preference" ? "偏好" : "事实";
   const kindColor = (kind: string) =>
     kind === "event"
-      ? "border-amber-300/35 bg-amber-400/15 text-amber-200"
+      ? "border-amber-200 bg-amber-50 text-amber-800"
       : kind === "preference"
-        ? "border-violet-300/35 bg-violet-500/20 text-violet-200"
-        : "border-sky-300/35 bg-sky-500/15 text-sky-200";
+        ? "border-violet-200 bg-violet-50 text-violet-700"
+        : "border-sky-200 bg-sky-50 text-sky-700";
   return (
-    <section className="glass rounded-3xl p-5">
+    <section className="card p-5 sm:p-6">
       <button
         onClick={() => setOpen(!open)}
         className="flex w-full items-center justify-between gap-3 text-left"
+        aria-expanded={open}
       >
         <div className="flex items-center gap-3">
-          <span className="grid h-10 w-10 place-items-center rounded-xl bg-gradient-to-br from-fuchsia-500 to-pink-500 text-lg shadow-lg">
-            🧠
-          </span>
+          <Orb size={30} pal="pal-friend">
+            <span className="text-[13px]" aria-hidden="true">
+              🧠
+            </span>
+          </Orb>
           <div>
-            <h2 className="flex items-center gap-2 text-sm font-bold text-white">
+            <h2 className="flex items-center gap-2 text-[15px] font-bold tracking-tight text-[#101114]">
               它记得的你
-              <span className="rounded-full border border-white/10 bg-white/[.06] px-2 py-0.5 text-[10px] font-semibold text-slate-300">
+              <span className="mono rounded-full border border-[#e3ddd2] bg-white px-2 py-0.5 text-[10px] font-semibold text-[#6b6e76]">
                 {list.length}
               </span>
             </h2>
-            <p className="text-[11px] text-slate-500">聊过的事会被记下来，可以随时删掉</p>
+            <p className="mt-0.5 text-xs text-[#7c8088]">
+              聊过的事会被记下来，可以随时删掉
+            </p>
           </div>
         </div>
         <span
-          className={`text-xs text-slate-500 transition-transform ${open ? "rotate-180" : ""}`}
+          className={`text-xs text-[#8a867c] transition-transform ${open ? "rotate-180" : ""}`}
           aria-hidden="true"
         >
           ▾
@@ -835,17 +875,17 @@ function MemoriesPanel({ userId }: { userId: Id<"users"> }) {
       {open && (
         <div className="mt-4 flex flex-col gap-2">
           {list.length === 0 && (
-            <p className="rounded-xl border border-dashed border-white/10 px-3 py-4 text-center text-xs text-slate-500">
+            <p className="rounded-2xl border border-dashed border-[#ddd6ca] px-3 py-4 text-center text-xs text-[#8a867c]">
               还没有记忆。聊聊你自己，它会慢慢记住。
             </p>
           )}
           {list.map((memory) => (
             <div
               key={memory._id}
-              className="flex items-start gap-2.5 rounded-xl border border-white/[.06] bg-white/[.025] px-3 py-2 text-xs text-slate-200"
+              className="flex items-start gap-2.5 rounded-2xl border border-[#ece7dd] bg-white px-3 py-2 text-xs text-[#22252b]"
             >
               <span
-                className={`mt-0.5 shrink-0 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${kindColor(memory.kind)}`}
+                className={`mt-0.5 shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${kindColor(memory.kind)}`}
               >
                 {kindLabel(memory.kind)}
               </span>
@@ -854,7 +894,7 @@ function MemoriesPanel({ userId }: { userId: Id<"users"> }) {
               </span>
               <button
                 onClick={() => void deleteMemory({ memoryId: memory._id })}
-                className="shrink-0 text-slate-600 transition hover:text-rose-400"
+                className="shrink-0 text-[#b3ac9e] transition hover:text-rose-600"
                 title="忘掉这条"
                 aria-label="忘掉这条记忆"
               >
@@ -911,10 +951,12 @@ function downsampleToInt16(
 function VoiceChatPanel({
   sessionId,
   live,
+  persona,
   onToast,
 }: {
   sessionId: Id<"sessions">;
   live: boolean;
+  persona: PersonaId;
   onToast: (message: string) => void;
 }) {
   const fetchStreamingToken = useAction(api.voice.streamingToken);
@@ -1088,95 +1130,78 @@ function VoiceChatPanel({
     window.speechSynthesis?.cancel();
   };
 
-  const statusTone =
-    status === "listening"
-      ? "border-emerald-400/40 bg-emerald-500/15 text-emerald-300"
-      : status === "connecting"
-        ? "border-amber-400/40 bg-amber-500/15 text-amber-200"
-        : "border-white/10 bg-white/[.04] text-slate-400";
   const statusText =
-    status === "listening" ? "正在听" : status === "connecting" ? "连接中" : "未开启";
+    status === "listening"
+      ? "正在听"
+      : status === "connecting"
+        ? "连接中"
+        : "未开启";
+  const listening = status === "listening";
 
   return (
-    <section className="glass anim-fade-up overflow-hidden rounded-3xl">
-      <div className="relative flex flex-col gap-5 p-5 sm:p-6 lg:flex-row lg:items-center">
-        <div
-          className="pointer-events-none absolute -left-24 -top-28 h-72 w-72 rounded-full bg-violet-600/25 blur-3xl"
-          aria-hidden="true"
-        />
-        <div
-          className="pointer-events-none absolute -bottom-28 -right-16 h-64 w-64 rounded-full bg-cyan-500/15 blur-3xl"
-          aria-hidden="true"
-        />
-        <div className="relative flex min-w-0 flex-1 items-center gap-4 sm:gap-5">
-          <div className="relative grid h-20 w-20 shrink-0 place-items-center sm:h-24 sm:w-24">
-            {status === "listening" && (
-              <>
-                <span className="orb-ring anim-ripple" aria-hidden="true" />
-                <span
-                  className="orb-ring anim-ripple"
-                  style={{ animationDelay: "0.7s" }}
-                  aria-hidden="true"
-                />
-              </>
-            )}
-            <div className="orb h-16 w-16 sm:h-[4.5rem] sm:w-[4.5rem]">
-              <svg viewBox="0 0 24 24" className="h-7 w-7" fill="none" aria-hidden="true">
-                <rect x="9" y="3" width="6" height="11" rx="3" fill="white" />
-                <path
-                  d="M5 11a7 7 0 0 0 14 0"
-                  stroke="white"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                />
-                <path d="M12 18v3" stroke="white" strokeWidth="2" strokeLinecap="round" />
-              </svg>
-            </div>
-          </div>
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-base font-bold tracking-tight text-white sm:text-lg">
-                语音对话
-              </h2>
+    <section className="card overflow-hidden p-6 sm:p-8">
+      <div className="flex flex-col items-center gap-4 text-center">
+        <div className="relative grid place-items-center">
+          {listening && (
+            <>
+              <span className="orb-ring anim-ring absolute inset-0" />
               <span
-                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${statusTone}`}
-              >
-                {status === "listening" && (
-                  <span className="anim-dot h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                )}
-                {statusText}
-              </span>
-            </div>
-            <p className="mt-1.5 truncate text-sm text-slate-200 sm:text-[15px]">
-              {caption
-                ? `“${caption}”`
-                : status === "listening"
-                  ? "在听，说点什么吧…"
-                  : status === "connecting"
-                    ? "正在连上耳朵…"
-                    : "点右边的按钮，直接开口和它说话。"}
-            </p>
-            <p className="mt-1 text-[11px] text-slate-500">
-              已听到 {heardCount} 句 · 实时识别 AssemblyAI · 你一开口就会打断它 · 外放建议戴耳机
-            </p>
-          </div>
+                className="orb-ring anim-ring absolute inset-0"
+                style={{ animationDelay: "0.6s" }}
+              />
+            </>
+          )}
+          <Orb size={112} pal={PERSONA_PAL[persona]} className={listening ? "anim-orb" : ""}>
+            <span className="grid h-[36%] w-[36%] place-items-center rounded-full bg-white shadow-[0_8px_20px_-6px_rgba(16,17,20,.35)]">
+              <MicIcon size={22} />
+            </span>
+          </Orb>
         </div>
-        <div className="relative flex items-center gap-3 lg:shrink-0">
+        <div>
+          <div className="flex items-center justify-center gap-2">
+            <h2 className="display text-2xl sm:text-[28px]">语音对话</h2>
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
+                listening
+                  ? "border-emerald-300 bg-emerald-50 text-emerald-700"
+                  : status === "connecting"
+                    ? "border-amber-300 bg-amber-50 text-amber-700"
+                    : "border-[#e3ddd2] bg-white text-[#8a867c]"
+              }`}
+            >
+              {listening && (
+                <span className="anim-breathe h-1.5 w-1.5 rounded-full bg-emerald-500" />
+              )}
+              {statusText}
+            </span>
+          </div>
+          <p className="mt-1.5 text-sm text-[#5b5e66] sm:text-[15px]">
+            {caption
+              ? `“${caption}”`
+              : listening
+                ? "在听，说点什么吧…"
+                : status === "connecting"
+                  ? "正在连上耳朵…"
+                  : "点下面的按钮，直接开口和它说话。"}
+          </p>
+          <p className="mt-1 text-[11px] text-[#9a958a]">
+            已听到 {heardCount} 句 · 实时识别 AssemblyAI · 你一开口就会打断它 · 外放建议戴耳机
+          </p>
+        </div>
+        <div className="flex items-center gap-3">
           {status === "idle" ? (
             <button
               onClick={() => void start()}
               disabled={!live}
-              className="btn-primary w-full rounded-2xl px-6 py-3.5 text-sm font-bold sm:w-auto"
+              className="btn-dark px-7 py-3 text-sm"
             >
-              🎙 开始语音对话
+              <MicIcon size={16} color="#ffffff" />
+              开始语音对话
             </button>
           ) : (
             <>
-              <Equalizer live={status === "listening"} />
-              <button
-                onClick={stop}
-                className="btn-danger w-full rounded-2xl px-5 py-3.5 text-sm font-bold sm:w-auto"
-              >
+              <Equalizer live={listening} />
+              <button onClick={stop} className="btn-red px-6 py-3 text-sm">
                 {status === "connecting" ? "取消" : "结束语音"}
               </button>
             </>
@@ -1206,15 +1231,15 @@ function SessionView({
 
   if (session === undefined) {
     return (
-      <div className="flex min-h-[50vh] items-center justify-center gap-3 text-sm text-slate-500">
-        <span className="anim-dot h-2 w-2 rounded-full bg-violet-400" />
+      <div className="flex min-h-[50vh] items-center justify-center gap-3 text-sm text-[#7c8088]">
+        <span className="anim-breathe h-2 w-2 rounded-full bg-[#101114]" />
         加载中…
       </div>
     );
   }
   if (session === null) {
     return (
-      <div className="p-10 text-center text-sm text-slate-400">
+      <div className="p-10 text-center text-sm text-[#5b5e66]">
         <p>找不到这场会话。</p>
         <button onClick={onBack} className="mt-3 underline">
           回到首页
@@ -1226,31 +1251,25 @@ function SessionView({
   const meta = PERSONA_BY_ID[session.persona];
   return (
     <div className="mx-auto flex w-full max-w-7xl flex-col gap-5 px-4 pb-24 pt-6 sm:px-6">
-      <div className="anim-fade-up flex flex-wrap items-center gap-x-3 gap-y-2">
-        <button
-          onClick={onBack}
-          className="btn-ghost rounded-xl px-3 py-1.5 text-xs font-medium"
-        >
+      <div className="anim-rise flex flex-wrap items-center gap-x-3 gap-y-2">
+        <button onClick={onBack} className="btn-line px-3.5 py-1.5 text-xs">
           ← 返回
         </button>
-        <h1 className="text-xl font-extrabold tracking-tight text-white sm:text-2xl">
-          {session.title}
-        </h1>
-        <span
-          className={`flex h-7 w-7 items-center justify-center rounded-lg text-sm shadow ${meta.tile}`}
-          aria-hidden="true"
-        >
-          {meta.emoji}
+        <h1 className="display text-2xl sm:text-[30px]">{session.title}</h1>
+        <span className="inline-flex items-center gap-1.5 text-xs text-[#5b5e66]">
+          <Orb size={18} pal={PERSONA_PAL[session.persona]} />
+          {meta.label}
         </span>
-        <span className="text-xs text-slate-400">{meta.label}</span>
         <span
           className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium ${
             live
-              ? "border-emerald-400/40 bg-emerald-500/15 text-emerald-300"
-              : "border-white/10 bg-white/[.04] text-slate-400"
+              ? "border-emerald-300 bg-emerald-50 text-emerald-700"
+              : "border-[#e3ddd2] bg-white text-[#8a867c]"
           }`}
         >
-          {live && <span className="anim-dot h-1.5 w-1.5 rounded-full bg-emerald-400" />}
+          {live && (
+            <span className="anim-breathe h-1.5 w-1.5 rounded-full bg-emerald-500" />
+          )}
           {live ? "直播中" : "已结束"}
         </span>
         <Elapsed since={session.startedAt} until={session.endedAt} />
@@ -1268,7 +1287,7 @@ function SessionView({
                   setSuggesting(false);
                 }
               }}
-              className="btn-violet rounded-xl px-3.5 py-2 text-xs font-bold"
+              className="btn-tint px-4 py-2 text-xs"
             >
               {suggesting ? "正在想话题…" : "✨ 让它找个话题"}
             </button>
@@ -1285,7 +1304,7 @@ function SessionView({
                   setEnding(false);
                 }
               }}
-              className="btn-danger rounded-xl px-3.5 py-2 text-xs font-bold"
+              className="btn-line px-4 py-2 text-xs"
             >
               {ending ? "正在收尾…" : "结束这场 · 出记分卡"}
             </button>
@@ -1293,11 +1312,16 @@ function SessionView({
         </div>
       </div>
       {!live && (
-        <p className="glass-soft rounded-2xl px-4 py-3 text-xs text-slate-400">
+        <p className="card-quiet px-4 py-3 text-xs text-[#5b5e66]">
           这场已经结束了。下面是它看过的屏幕和留下的记分卡；想看新的吐槽就回首页开一场新的。
         </p>
       )}
-      <VoiceChatPanel sessionId={sessionId} live={live} onToast={onToast} />
+      <VoiceChatPanel
+        sessionId={sessionId}
+        live={live}
+        persona={session.persona}
+        onToast={onToast}
+      />
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1.08fr)_minmax(0,0.92fr)]">
         <div className="flex min-w-0 flex-col gap-5">
           <Feed session={session} onToast={onToast} />
@@ -1349,105 +1373,124 @@ function Landing({
   const hour = new Date().getHours();
   const greeting =
     hour < 6 ? "凌晨好" : hour < 12 ? "上午好" : hour < 14 ? "中午好" : hour < 18 ? "下午好" : "晚上好";
+  const selected = PERSONA_BY_ID[persona];
+  const orbSize = (id: PersonaId) => {
+    const order = PERSONAS.findIndex((item) => item.id === id);
+    const diff = Math.abs(order - PERSONAS.findIndex((item) => item.id === persona));
+    return diff === 0 ? 168 : diff === 1 ? 108 : 80;
+  };
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-4 pb-24 pt-8 sm:px-6 sm:pt-12">
-      <section className="anim-fade-up">
+    <div className="mx-auto w-full max-w-5xl px-4 pb-28 pt-10 sm:px-6 sm:pt-16">
+      <section className="anim-rise text-center">
         <p className="eyebrow">Sidecar Studio</p>
-        <h1 className="mt-3 text-3xl font-extrabold tracking-tight sm:text-[2.6rem] sm:leading-[1.08]">
-          <span className="text-gradient">
-            {greeting}，{user.nickname}
-          </span>
+        <h1 className="display mt-3 text-[2.5rem] sm:text-6xl">
+          {greeting}，{user.nickname}。
         </h1>
-        <p className="mt-3 max-w-2xl text-sm leading-relaxed text-slate-400 sm:text-base">
+        <p className="lede mx-auto mt-4 max-w-xl text-[15px] sm:text-base">
           挑一个今天想陪你的人格。可以对着它说话，也可以打字；让它看一眼你的屏幕，它会记住你聊过的事，隔一会儿还会主动回来搭话。
         </p>
       </section>
 
       <section
-        className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
+        className="anim-rise mt-12 flex flex-col items-center"
         aria-label="选择人格"
+        style={{ animationDelay: "80ms" }}
       >
-        {PERSONAS.map((item, index) => {
-          const selected = persona === item.id;
-          return (
-            <button
-              key={item.id}
-              onClick={() => setPersona(item.id)}
-              aria-pressed={selected}
-              style={{ animationDelay: `${index * 60}ms` }}
-              className={`hover-lift anim-fade-up group relative overflow-hidden rounded-2xl p-5 text-left ${
-                selected
-                  ? "border border-violet-400/70 bg-gradient-to-b from-violet-500/20 to-white/[.02] shadow-[0_24px_60px_-24px_rgba(124,92,255,.85)]"
-                  : "glass-soft hover:border-white/20"
-              }`}
-            >
-              {selected && (
-                <span className="hairline absolute inset-x-0 top-0" aria-hidden="true" />
-              )}
-              <div
-                className={`flex h-11 w-11 items-center justify-center rounded-xl text-xl shadow-lg ${item.tile}`}
-                aria-hidden="true"
+        <div className="orb-grid gap-5 sm:gap-8">
+          {PERSONAS.map((item) => {
+            const isSelected = item.id === persona;
+            const size = orbSize(item.id);
+            return (
+              <button
+                key={item.id}
+                onClick={() => setPersona(item.id)}
+                aria-pressed={isSelected}
+                aria-label={`${item.label}：${item.desc}`}
+                className="group flex flex-col items-center gap-3 rounded-3xl focus-visible:outline-offset-8"
               >
-                {item.emoji}
-              </div>
-              <div className="mt-3 flex items-center gap-2">
-                <span className="text-base font-semibold text-white">{item.label}</span>
-                {selected ? (
-                  <span className="rounded-full border border-violet-300/40 bg-violet-500/20 px-2 py-0.5 text-[10px] font-semibold text-violet-200">
-                    当前
-                  </span>
-                ) : item.id === "friend" ? (
-                  <span className="rounded-full bg-white/[.06] px-2 py-0.5 text-[10px] text-slate-400">
-                    推荐
-                  </span>
-                ) : null}
-              </div>
-              <p className="mt-1 text-xs leading-relaxed text-slate-400">{item.desc}</p>
-            </button>
-          );
-        })}
+                <span className="relative inline-grid place-items-center">
+                  {isSelected && (
+                    <span className="orb-ring anim-ring absolute inset-0" aria-hidden="true" />
+                  )}
+                  <Orb
+                    size={size}
+                    pal={PERSONA_PAL[item.id]}
+                    className={`transition-all duration-300 ${
+                      isSelected ? "anim-orb" : "opacity-80 group-hover:opacity-100"
+                    }`}
+                  >
+                    {isSelected ? (
+                      <span className="grid h-[36%] w-[36%] place-items-center rounded-full bg-white shadow-[0_8px_20px_-6px_rgba(16,17,20,.35)]">
+                        <span className="text-[20px]" aria-hidden="true">
+                          {item.emoji}
+                        </span>
+                      </span>
+                    ) : null}
+                  </Orb>
+                </span>
+                <span
+                  className={`text-xs font-medium transition sm:text-sm ${
+                    isSelected ? "text-[#101114]" : "text-[#8a867c]"
+                  }`}
+                >
+                  {item.label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        <div className="mt-6 text-center">
+          <p className="text-lg font-bold tracking-tight text-[#101114]">
+            {selected.label}
+          </p>
+          <p className="mt-0.5 text-sm text-[#5b5e66]">{selected.desc}</p>
+        </div>
       </section>
 
-      <section className="glass anim-fade-up mt-6 flex flex-col gap-3 rounded-3xl p-4 sm:flex-row sm:items-center sm:p-5">
+      <section
+        className="anim-rise mx-auto mt-10 flex w-full max-w-2xl flex-col gap-3 sm:flex-row"
+        style={{ animationDelay: "160ms" }}
+      >
         <input
           value={title}
           onChange={(event) => setTitle(event.target.value)}
           placeholder="给这场对话起个名字（可选，比如“周末夜聊”）"
           aria-label="对话名字"
-          className="glass-input flex-1"
+          className="field flex-1"
         />
         <button
           onClick={() => void start()}
           disabled={starting}
-          className="btn-primary rounded-2xl px-6 py-3 text-sm font-bold"
+          className="btn-dark px-7 py-3 text-sm"
         >
           {starting ? "正在进入…" : "开始聊天 →"}
         </button>
       </section>
-      <ul className="mt-4 flex flex-wrap gap-2 text-[11px] text-slate-400">
+      <ul
+        className="anim-rise mt-5 flex flex-wrap justify-center gap-2 text-[11px] text-[#6b6e76]"
+        style={{ animationDelay: "220ms" }}
+      >
         {FEATURES.map((feature) => (
           <li
             key={feature}
-            className="rounded-full border border-white/[.07] bg-white/[.03] px-2.5 py-1"
+            className="rounded-full border border-[#e3ddd2] bg-white/70 px-3 py-1"
           >
             {feature}
           </li>
         ))}
       </ul>
 
-      <section className="mt-10">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold tracking-wide text-slate-300">
-            最近的对话
-          </h2>
-          <span className="text-[11px] text-slate-500">
+      <section className="anim-rise mt-16" style={{ animationDelay: "280ms" }}>
+        <div className="flex items-end justify-between">
+          <h2 className="display text-xl sm:text-2xl">最近的对话</h2>
+          <span className="text-xs text-[#9a958a]">
             {(sessions ?? []).length} 场
           </span>
         </div>
-        <div className="mt-3 flex flex-col gap-2">
+        <div className="mt-4 flex flex-col gap-2.5">
           {(sessions ?? []).length === 0 && (
-            <div className="glass-soft rounded-2xl px-4 py-5 text-sm text-slate-500">
+            <div className="card-quiet px-5 py-6 text-sm text-[#7c8088]">
               还没有对话，挑好人格点「开始聊天」就行。
             </div>
           )}
@@ -1457,32 +1500,27 @@ function Landing({
               <button
                 key={session._id}
                 onClick={() => onCreated(session._id)}
-                className="glass-soft hover-lift flex items-center gap-3 rounded-2xl px-4 py-3 text-left"
+                className="card lift flex items-center gap-3.5 px-4 py-3 text-left"
               >
-                <span
-                  className={`flex h-9 w-9 items-center justify-center rounded-xl text-base shadow ${meta.tile}`}
-                  aria-hidden="true"
-                >
-                  {meta.emoji}
-                </span>
+                <Orb size={26} pal={PERSONA_PAL[session.persona]} />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-medium text-slate-100">
+                  <span className="block truncate text-sm font-semibold text-[#101114]">
                     {session.title}
                   </span>
-                  <span className="block text-[11px] text-slate-500">
+                  <span className="block text-[11px] text-[#8a867c]">
                     {new Date(session.startedAt).toLocaleString()} · {meta.label}
                   </span>
                 </span>
                 <span
-                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] ${
+                  className={`rounded-full px-2.5 py-0.5 text-[11px] ${
                     session.status === "live"
-                      ? "bg-emerald-500/15 text-emerald-300"
-                      : "bg-white/[.05] text-slate-400"
+                      ? "bg-emerald-50 text-emerald-700"
+                      : "bg-[#f1ede5] text-[#8a867c]"
                   }`}
                 >
                   {session.status === "live" ? "进行中" : "已结束"}
                 </span>
-                <span className="text-slate-500" aria-hidden="true">
+                <span className="text-[#b3ac9e]" aria-hidden="true">
                   →
                 </span>
               </button>
@@ -1526,112 +1564,109 @@ export default function App() {
   }, [toast]);
 
   return (
-    <div className="relative min-h-screen text-slate-100">
-      <Stage />
-      <header className="sticky top-0 z-40 border-b border-white/[.06] bg-[#05060b]/70 backdrop-blur-xl">
-        <div className="mx-auto flex h-16 w-full max-w-6xl items-center gap-3 px-4 sm:px-6">
-          <BrandMark size={36} />
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="text-[15px] font-bold tracking-tight text-white">
-                Sidecar
-              </span>
-              <span className="rounded-full border border-white/10 bg-white/[.05] px-1.5 py-px text-[10px] font-medium text-slate-400">
-                旁白
-              </span>
-            </div>
-            <p className="hidden truncate text-[10.5px] text-slate-500 sm:block">
-              看得见你屏幕、记得你、会主动找你的语音搭子
-            </p>
-          </div>
+    <div className="page">
+      <div className="grain" aria-hidden="true" />
+      <header className="relative z-10">
+        <div className="mx-auto flex h-16 w-full max-w-6xl items-center gap-2.5 px-4 sm:px-6">
+          <BrandMark size={20} />
+          <span className="text-[17px] font-extrabold tracking-tight text-[#101114]">
+            Sidecar
+          </span>
+          <span className="ml-1 hidden text-[13px] text-[#8a867c] sm:inline">
+            旁白
+          </span>
           {user ? (
             <div className="ml-auto flex items-center gap-2.5">
-              <span className="hidden text-sm text-slate-300 sm:inline">
+              <span className="hidden text-sm text-[#4b4f57] sm:inline">
                 {user.nickname}
               </span>
-              <span
-                className="grid h-9 w-9 place-items-center rounded-full bg-gradient-to-br from-violet-500 via-indigo-500 to-cyan-400 text-sm font-bold text-white shadow-lg"
-                aria-hidden="true"
-              >
+              <span className="grid h-8 w-8 place-items-center rounded-full bg-[#101114] text-xs font-bold text-white">
                 {user.nickname.slice(0, 1)}
               </span>
             </div>
           ) : null}
         </div>
       </header>
-      <main>
+      <main className="relative z-10">
         {user === undefined ? (
-          <p className="p-10 text-center text-sm text-slate-500">加载中…</p>
+          <p className="p-10 text-center text-sm text-[#8a867c]">加载中…</p>
         ) : user === null ? (
-          <div className="flex min-h-[calc(100vh-4rem)] items-center justify-center px-4 py-10">
-            <div className="anim-fade-up w-full max-w-xl">
-              <div className="text-center">
-                <div className="anim-float mx-auto inline-flex">
-                  <BrandMark size={76} />
-                </div>
-                <h1 className="text-gradient mt-6 text-4xl font-extrabold tracking-tight sm:text-5xl">
-                  你好，我是 Sidecar
-                </h1>
-                <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-slate-400 sm:text-[15px]">
-                  一个用语音陪你聊天的搭子：看得见你的屏幕，记得你说过的事，隔一会儿还会主动回来找你搭话。
-                </p>
-              </div>
-              <div className="glass mt-8 rounded-3xl p-6 sm:p-7">
-                <label
-                  htmlFor="nickname"
-                  className="text-xs font-medium text-slate-400"
-                >
-                  我该怎么称呼你？
-                </label>
-                <form
-                  className="mt-2 flex flex-col gap-3 sm:flex-row"
-                  onSubmit={async (event) => {
-                    event.preventDefault();
-                    if (loggingIn) return;
-                    setLoggingIn(true);
-                    try {
-                      await login({
-                        deviceId,
-                        nickname: nickname.trim() || "朋友",
-                      });
-                    } catch (error) {
-                      setToast(`进入失败：${errorMessage(error)}`);
-                    } finally {
-                      setLoggingIn(false);
-                    }
-                  }}
-                >
-                  <input
-                    id="nickname"
-                    value={nickname}
-                    onChange={(event) => setNickname(event.target.value)}
-                    placeholder="随便起一个称呼…"
-                    autoComplete="nickname"
-                    className="glass-input flex-1"
-                  />
-                  <button
-                    type="submit"
-                    disabled={loggingIn}
-                    className="btn-primary rounded-2xl px-6 py-3 text-sm font-bold"
-                  >
-                    {loggingIn ? "正在进入…" : "进入我的搭子 →"}
-                  </button>
-                </form>
-                <div className="mt-5 flex flex-wrap justify-center gap-2 text-[11px] text-slate-400">
-                  {FEATURES.map((feature) => (
-                    <span
-                      key={feature}
-                      className="rounded-full border border-white/[.07] bg-white/[.03] px-2.5 py-1"
-                    >
-                      {feature}
-                    </span>
-                  ))}
-                </div>
-              </div>
-              <p className="mt-5 text-center text-[11px] text-slate-500">
-                你的搭子会记住你聊过的事；「它记得的你」面板里可以随时删掉任何一条。
-              </p>
+          <div className="mx-auto flex min-h-[calc(100vh-4rem)] w-full max-w-3xl flex-col items-center justify-center px-4 py-14 text-center">
+            <p className="eyebrow anim-fade">Voice companion · Build Break</p>
+            <h1
+              className="display anim-rise mt-4 text-[2.75rem] sm:text-6xl"
+              style={{ animationDelay: "60ms" }}
+            >
+              你的屏幕旁，
+              <br />
+              有个声音在陪你。
+            </h1>
+            <p
+              className="lede anim-rise mx-auto mt-5 max-w-lg text-[15px] sm:text-lg"
+              style={{ animationDelay: "120ms" }}
+            >
+              一个用语音陪你聊天的搭子：看得见你的屏幕，记得你说过的事，隔一会儿还会主动回来找你搭话。
+            </p>
+            <div
+              className="anim-rise mt-12 w-full"
+              style={{ animationDelay: "200ms" }}
+            >
+              <OrbHero centerPal="pal-friend" active />
             </div>
+            <form
+              className="anim-rise mt-12 flex w-full max-w-xl flex-col gap-2.5 sm:flex-row"
+              style={{ animationDelay: "280ms" }}
+              onSubmit={async (event) => {
+                event.preventDefault();
+                if (loggingIn) return;
+                setLoggingIn(true);
+                try {
+                  await login({
+                    deviceId,
+                    nickname: nickname.trim() || "朋友",
+                  });
+                } catch (error) {
+                  setToast(`进入失败：${errorMessage(error)}`);
+                } finally {
+                  setLoggingIn(false);
+                }
+              }}
+            >
+              <label htmlFor="nickname" className="sr-only">
+                我该怎么称呼你？
+              </label>
+              <input
+                id="nickname"
+                value={nickname}
+                onChange={(event) => setNickname(event.target.value)}
+                placeholder="我该怎么称呼你？"
+                autoComplete="nickname"
+                className="field flex-1"
+              />
+              <button
+                type="submit"
+                disabled={loggingIn}
+                className="btn-dark px-7 py-3 text-sm"
+              >
+                {loggingIn ? "正在进入…" : "进入我的搭子 →"}
+              </button>
+            </form>
+            <ul
+              className="anim-rise mt-8 flex flex-wrap justify-center gap-2 text-[11px] text-[#6b6e76]"
+              style={{ animationDelay: "340ms" }}
+            >
+              {FEATURES.map((feature) => (
+                <li
+                  key={feature}
+                  className="rounded-full border border-[#e3ddd2] bg-white/70 px-3 py-1"
+                >
+                  {feature}
+                </li>
+              ))}
+            </ul>
+            <p className="mt-6 text-[11px] text-[#9a958a]">
+              你的搭子会记住你聊过的事；「它记得的你」面板里可以随时删掉任何一条。
+            </p>
           </div>
         ) : selectedId ? (
           <SessionView
@@ -1644,7 +1679,7 @@ export default function App() {
         )}
       </main>
       {toast && (
-        <div className="anim-fade-up fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-full border border-white/10 bg-slate-900/90 px-5 py-2.5 text-sm text-slate-100 shadow-2xl backdrop-blur-xl">
+        <div className="anim-rise fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-full bg-[#101114] px-5 py-2.5 text-sm text-white shadow-[0_18px_40px_-16px_rgba(16,17,20,.6)]">
           {toast}
         </div>
       )}

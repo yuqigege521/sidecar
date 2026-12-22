@@ -13,7 +13,7 @@
 - **Auth:** none
 - **AI models:** gpt-4o-mini (code default in `convex/llm.ts`; the deployment picks the real model through `OPENAI_MODEL`)
 - **Started:** 2026-12-22T21:10:58Z
-- **Last updated:** 2026-12-22T22:47:26Z
+- **Last updated:** 2026-12-22T22:58:06Z
 
 ## Partner evidence
 
@@ -35,3 +35,6 @@ Put the built frontend online on the Convex deployment itself: the Vite producti
 
 ### 2026-12-22
 Redesigned the frontend into a dark glass look (animated gradient stage, glass cards, gradient buttons, a voice orb with ring ripple and equalizer while listening, persona tiles, memories panel, toast) and added a project README; published the new build to `https://outgoing-mouse-31.convex.site`, and the site publisher now removes stale hashed assets from earlier builds. Verified the live URL in a headless browser across the login, landing and session screens with no console errors, then initialized Git and published the repository at https://github.com/yuqigege521/sidecar (`src/App.tsx`, `src/index.css`, `index.html`, `README.md`, `scripts/publish-site.mjs`, `convex/site.ts`).
+
+### 2026-12-22
+The dark glass restyle was rejected as still ugly, so I looked at how voice AI product sites (ElevenLabs, Cartesia, Vapi, Sesame) actually present themselves and rebuilt the UI in that light editorial direction: warm cream background with soft pastel washes and grain, extra-large tightly tracked headlines, a row of soft-glowing gradient orbs as the hero visual (selected persona grows to the center orb with a ripple ring; the voice panel uses the same orb with a mic bubble), black pill buttons, white cards with hairline borders and lots of whitespace, persona orbs instead of icon tiles, and monospace time chips. Published the build to `https://outgoing-mouse-31.convex.site`, refreshed the README screenshots, and verified login, landing and session in a headless browser with no console errors (`src/App.tsx`, `src/index.css`, `index.html`, `docs/screenshots/`).
