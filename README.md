@@ -6,7 +6,11 @@ Built for **Build Break** (https://buildbreak.sh) with **Convex**, **AssemblyAI*
 
 ## Live app
 
-- App: https://outgoing-mouse-31.convex.site — opened by the app itself from Convex HTTP actions.
+- App: https://outgoing-mouse-31.convex.site — the app opens straight from Convex HTTP actions.
+
+| Login | Landing | Session |
+| --- | --- | --- |
+| ![login](docs/screenshots/login.png) | ![landing](docs/screenshots/landing.png) | ![session](docs/screenshots/session.png) |
 
 ## What it does
 
