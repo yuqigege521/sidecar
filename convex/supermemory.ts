@@ -1,0 +1,106 @@
+"use node";
+
+import { v } from "convex/values";
+import { internalAction } from "./_generated/server";
+
+const BASE = "https://api.supermemory.ai";
+
+function apiKey(): string | null {
+  return process.env.SUPERMEMORY_API_KEY?.trim() || null;
+}
+
+async function call(path: string, body: unknown): Promise<unknown> {
+  const key = apiKey();
+  if (!key) throw new Error("SUPERMEMORY_NOT_CONFIGURED");
+  const response = await fetch(`${BASE}${path}`, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${key}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) {
+    throw new Error(
+      `Supermemory ${response.status}: ${(await response.text()).slice(0, 200)}`,
+    );
+  }
+  return await response.json();
+}
+
+/**
+ * Always-on context for a user: their Supermemory profile (static + dynamic
+ * memories). Fails soft so the app still works without the key.
+ */
+export const profile = internalAction({
+  args: { namespace: v.string() },
+  handler: async (
+    _ctx,
+    args,
+  ): Promise<{ configured: boolean; facts: string[] }> => {
+    if (!apiKey()) return { configured: false, facts: [] };
+    try {
+      const data = (await call(
+        `/ns/${encodeURIComponent(args.namespace)}/profile`,
+        {},
+      )) as {
+        profile?: {
+          static?: Array<{ memory?: string }>;
+          dynamic?: Array<{ memory?: string }>;
+        };
+      };
+      const facts = [
+        ...(data.profile?.static ?? []),
+        ...(data.profile?.dynamic ?? []),
+      ]
+        .map((item) => item.memory?.trim() ?? "")
+        .filter(Boolean);
+      return { configured: true, facts: facts.slice(0, 30) };
+    } catch {
+      return { configured: true, facts: [] };
+    }
+  },
+});
+
+/** Semantic search over a user's memories. Fails soft. */
+export const search = internalAction({
+  args: { namespace: v.string(), query: v.string() },
+  handler: async (_ctx, args): Promise<{ facts: string[] }> => {
+    if (!apiKey()) return { facts: [] };
+    try {
+      const data = (await call(
+        `/ns/${encodeURIComponent(args.namespace)}/search`,
+        { query: args.query, limit: 6, searchMode: "hybrid" },
+      )) as {
+        results?: Array<{ memory?: string; chunk?: string }>;
+      };
+      const facts = (data.results ?? [])
+        .map((item) => (item.memory ?? item.chunk ?? "").trim())
+        .filter(Boolean);
+      return { facts };
+    } catch {
+      return { facts: [] };
+    }
+  },
+});
+
+/** Save one piece of durable memory about the user. Fails soft. */
+export const remember = internalAction({
+  args: {
+    namespace: v.string(),
+    content: v.string(),
+    metadata: v.optional(v.record(v.string(), v.string())),
+  },
+  handler: async (_ctx, args): Promise<{ ok: boolean }> => {
+    if (!apiKey()) return { ok: false };
+    try {
+      await call(`/ns/${encodeURIComponent(args.namespace)}/document`, {
+        content: args.content,
+        ...(args.metadata ? { metadata: args.metadata } : {}),
+      });
+      return { ok: true };
+    } catch {
+      return { ok: false };
+    }
+  },
+});

@@ -1,0 +1,34 @@
+# Hackathon log
+
+- **Project:** Sidecar 旁白
+- **Event:** Build Break
+- **What it does:** A voice-first companion that chats with you out loud, remembers what you tell it, watches a shared screen when you let it, and brings up topics or follow-ups on its own.
+- **Live app:** https://outgoing-mouse-31.convex.site
+- **Repo:** none
+- **Frontend:** Convex static hosting
+- **Convex deployment:** https://outgoing-mouse-31.convex.cloud
+- **Components:** @convex-dev/agent
+- **Partner stack:** convex, firecrawl, assemblyai, supermemory
+- **Convex features:** schema, tables, indexes, queries, mutations, actions, HTTP actions, file storage, scheduled functions, crons, full-text search, realtime queries
+- **Auth:** none
+- **AI models:** gpt-4o-mini (code default in `convex/llm.ts`; the deployment picks the real model through `OPENAI_MODEL`)
+- **Started:** 2026-12-22T21:10:58Z
+- **Last updated:** 2026-12-22T22:36:26Z
+
+## Partner evidence
+
+- **Convex:** schema, queries, mutations, actions, HTTP actions serving the built frontend, file storage for screenshots, voice clips and site files, scheduled follow-ups, proactive cron, full-text search, realtime feed, agent component (`convex/schema.ts`, `convex/sidecar.ts`, `convex/ai.ts`, `convex/proactive.ts`, `convex/crons.ts`, `convex/convex.config.ts`, `convex/http.ts`, `convex/site.ts`, `src/App.tsx`)
+- **Firecrawl:** web search for chat research and proactive topic material (`convex/web.ts`, `convex/ai.ts`, `convex/proactive.ts`)
+- **AssemblyAI:** realtime streaming transcription over the v3 WebSocket with temporary tokens for voice chat, plus one-shot push-to-talk transcription (`convex/voice.ts`, `src/App.tsx`)
+- **Supermemory:** user profile and memory writes through the namespace API, key configured on the deployment (`convex/supermemory.ts`, `convex/ai.ts`, `convex/proactive.ts`)
+
+## Log
+
+### 2026-12-22
+Started from the Convex React (Vite) template and turned it into Sidecar 旁白 (roast / commentator / coach personas). A browser shares its screen, the server stores the snapshot, an action calls any OpenAI-compatible vision model through the `@convex-dev/agent` thread and saves a scored remark; remarks stream to the page and are spoken with the browser's speech synthesis. Push-to-talk voice input is transcribed by AssemblyAI (`convex/voice.ts`), sessions end with a scorecard, and remarks can be searched (`convex/sidecar.ts`, `convex/ai.ts`, `convex/voice.ts`, `src/App.tsx`). Deployed to the Convex cloud dev deployment; the vision and voice keys are not set yet, so the UI shows a setup hint instead of remarks. Not a Git repository, so the date comes from file timestamps and this was verified through the Vite dev server.
+
+### 2026-12-22
+Repositioned Sidecar toward a voice-first companion (老友/陪玩): device-based sign-in, one long-lived chat per user, realtime voice chat with AssemblyAI streaming (temporary token, 16 kHz PCM, talking over the agent stops its speech) and replies that carry the latest three shared-screen snapshots plus remembered facts. The model now decides per message whether to search the web with Firecrawl and extracts durable memories into Convex and Supermemory (optional until `SUPERMEMORY_API_KEY` is set), schedules follow-up topics such as asking how an exam went, and a 30-minute cron looks for something to bring up for users with proactive check-ins on. The UI gained a login step, the 老友 persona, a memories panel, a "让它找个话题" button and automatic screenshots every 5–15 s while sharing (`convex/schema.ts`, `convex/users.ts`, `convex/llm.ts`, `convex/ai.ts`, `convex/web.ts`, `convex/supermemory.ts`, `convex/proactive.ts`, `convex/crons.ts`, `convex/voice.ts`, `convex/sidecar.ts`, `src/App.tsx`).
+
+### 2026-12-22
+Put the built frontend online on the Convex deployment itself: the Vite production bundle is uploaded to Convex file storage and served by HTTP actions at `https://outgoing-mouse-31.convex.site` (`/`, `/index.html`, `/convex.svg`, `/assets/*`), registered in a `siteFiles` table, so the app opens from one URL without a dev server pointing at the cloud deployment. Verified in a headless browser: the login screen renders, signing in shows the landing page, and there are no failed requests (`convex/http.ts`, `convex/site.ts`, `convex/schema.ts`, `scripts/publish-site.mjs`, `package.json`, `dist/`).

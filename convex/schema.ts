@@ -1,0 +1,101 @@
+import { defineSchema, defineTable } from "convex/server";
+import { v } from "convex/values";
+
+export const personaValidator = v.union(
+  v.literal("friend"),
+  v.literal("roast"),
+  v.literal("commentator"),
+  v.literal("coach"),
+);
+
+export const remarkKindValidator = v.union(
+  v.literal("greeting"),
+  v.literal("remark"),
+  v.literal("reply"),
+  v.literal("proactive"),
+  v.literal("summary"),
+  v.literal("user"),
+);
+
+export const memoryKindValidator = v.union(
+  v.literal("fact"),
+  v.literal("event"),
+  v.literal("preference"),
+);
+
+export default defineSchema({
+  users: defineTable({
+    deviceId: v.string(),
+    nickname: v.string(),
+    proactiveEnabled: v.optional(v.boolean()),
+    proactiveCadenceMinutes: v.optional(v.number()),
+    lastProactiveAt: v.optional(v.number()),
+    createdAt: v.number(),
+    lastSeenAt: v.number(),
+  }).index("by_device", ["deviceId"]),
+
+  sessions: defineTable({
+    userId: v.optional(v.id("users")),
+    title: v.string(),
+    persona: personaValidator,
+    status: v.union(v.literal("live"), v.literal("ended")),
+    // Thread in the @convex-dev/agent component that keeps the conversation.
+    threadId: v.string(),
+    startedAt: v.number(),
+    endedAt: v.optional(v.number()),
+  })
+    .index("by_startedAt", ["startedAt"])
+    .index("by_user_startedAt", ["userId", "startedAt"]),
+
+  snapshots: defineTable({
+    sessionId: v.id("sessions"),
+    storageId: v.id("_storage"),
+    takenAt: v.number(),
+    note: v.optional(v.string()),
+  }).index("by_session", ["sessionId", "takenAt"]),
+
+  remarks: defineTable({
+    sessionId: v.id("sessions"),
+    role: v.union(v.literal("agent"), v.literal("user")),
+    kind: remarkKindValidator,
+    text: v.string(),
+    snapshotId: v.optional(v.id("snapshots")),
+    score: v.optional(v.number()),
+    tags: v.optional(v.array(v.string())),
+    createdAt: v.number(),
+  })
+    .index("by_session", ["sessionId", "createdAt"])
+    .searchIndex("search_text", {
+      searchField: "text",
+      filterFields: ["sessionId"],
+    }),
+
+  memories: defineTable({
+    userId: v.id("users"),
+    text: v.string(),
+    kind: memoryKindValidator,
+    source: v.optional(v.string()),
+    createdAt: v.number(),
+  }).index("by_user", ["userId", "createdAt"]),
+
+  topics: defineTable({
+    userId: v.id("users"),
+    title: v.string(),
+    seed: v.string(),
+    sourceUrl: v.optional(v.string()),
+    sourceTitle: v.optional(v.string()),
+    status: v.union(
+      v.literal("pending"),
+      v.literal("used"),
+      v.literal("dismissed"),
+    ),
+    createdAt: v.number(),
+  }).index("by_user_status", ["userId", "status", "createdAt"]),
+
+  // Built frontend files served by the HTTP router at *.convex.site.
+  siteFiles: defineTable({
+    path: v.string(),
+    storageId: v.id("_storage"),
+    contentType: v.string(),
+  }).index("by_path", ["path"]),
+});
