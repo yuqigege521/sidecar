@@ -197,9 +197,9 @@ function parseSummary(raw: string): { text: string; score?: number } {
     const advice = typeof record.advice === "string" ? record.advice.trim() : "";
     if (headline || advice || highlights.length > 0) {
       const lines = [
-        headline ? `🏁 ${headline}` : "",
+        headline || "",
         ...highlights.map((item) => `• ${item}`),
-        advice ? `👉 ${advice}` : "",
+        advice ? `建议：${advice}` : "",
       ].filter(Boolean);
       return { text: lines.join("\n"), score: toScore(record.overallScore) };
     }

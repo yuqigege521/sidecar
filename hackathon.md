@@ -13,7 +13,7 @@
 - **Auth:** none
 - **AI models:** gpt-4o-mini (code default in `convex/llm.ts`; the deployment picks the real model through `OPENAI_MODEL`)
 - **Started:** 2026-12-22T21:10:58Z
-- **Last updated:** 2026-12-22T22:58:06Z
+- **Last updated:** 2026-12-22T23:07:41Z
 
 ## Partner evidence
 
@@ -38,3 +38,6 @@ Redesigned the frontend into a dark glass look (animated gradient stage, glass c
 
 ### 2026-12-22
 The dark glass restyle was rejected as still ugly, so I looked at how voice AI product sites (ElevenLabs, Cartesia, Vapi, Sesame) actually present themselves and rebuilt the UI in that light editorial direction: warm cream background with soft pastel washes and grain, extra-large tightly tracked headlines, a row of soft-glowing gradient orbs as the hero visual (selected persona grows to the center orb with a ripple ring; the voice panel uses the same orb with a mic bubble), black pill buttons, white cards with hairline borders and lots of whitespace, persona orbs instead of icon tiles, and monospace time chips. Published the build to `https://outgoing-mouse-31.convex.site`, refreshed the README screenshots, and verified login, landing and session in a headless browser with no console errors (`src/App.tsx`, `src/index.css`, `index.html`, `docs/screenshots/`).
+
+### 2026-12-22
+Replaced every emoji in the UI with hand-drawn 24px stroke SVG icons (shared stroke style): two-person glyph for 老友, grinning face for 损友, mic with sound waves for 解说员, cap + check for 教练, flag for the scorecard, sparkle for 主动搭话 / 让它找个话题, chip for the memory panel, close and chevron glyphs; error remarks now show a text 出错了 chip instead of a warning emoji, and the summary text drops its emoji prefixes. Republished to `https://outgoing-mouse-31.convex.site`, refreshed screenshots, verified live (`src/App.tsx`, `convex/ai.ts`, `docs/screenshots/`).

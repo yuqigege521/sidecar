@@ -4,10 +4,10 @@ import { api } from "../convex/_generated/api";
 import type { Doc, Id } from "../convex/_generated/dataModel";
 
 const PERSONAS = [
-  { id: "friend", label: "老友", emoji: "🫂", desc: "聊心事、陪玩、什么都能聊" },
-  { id: "roast", label: "损友", emoji: "😏", desc: "嘴替吐槽，损但不恶毒" },
-  { id: "commentator", label: "解说员", emoji: "🎙️", desc: "实时解说你的操作" },
-  { id: "coach", label: "教练", emoji: "🧢", desc: "先损一句，再给建议" },
+  { id: "friend", label: "老友", desc: "聊心事、陪玩、什么都能聊" },
+  { id: "roast", label: "损友", desc: "嘴替吐槽，损但不恶毒" },
+  { id: "commentator", label: "解说员", desc: "实时解说你的操作" },
+  { id: "coach", label: "教练", desc: "先损一句，再给建议" },
 ] as const;
 
 type PersonaId = (typeof PERSONAS)[number]["id"];
@@ -133,6 +133,109 @@ function MicIcon({ size = 26, color = "#101114" }: { size?: number; color?: stri
         strokeLinecap="round"
       />
       <path d="M12 18v3" stroke={color} strokeWidth="2" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+const stroke = {
+  fill: "none",
+  strokeLinecap: "round" as const,
+  strokeLinejoin: "round" as const,
+};
+
+/** One hand-drawn glyph per persona, kept in the same 24px stroke style. */
+function PersonaIcon({
+  id,
+  size = 20,
+  color = "#101114",
+}: {
+  id: PersonaId;
+  size?: number;
+  color?: string;
+}) {
+  const base = { viewBox: "0 0 24 24", width: size, height: size, "aria-hidden": true };
+  if (id === "friend") {
+    return (
+      <svg {...base} {...stroke} stroke={color} strokeWidth={1.8}>
+        <circle cx="8.2" cy="8.6" r="3.1" />
+        <path d="M2.8 19.6c0-3 2.3-5.2 5.4-5.2s5.4 2.2 5.4 5.2" />
+        <circle cx="16.6" cy="9.8" r="2.5" />
+        <path d="M15.5 14.7c2.6 0 4.6 2 4.6 4.7" />
+      </svg>
+    );
+  }
+  if (id === "roast") {
+    return (
+      <svg {...base} {...stroke} stroke={color} strokeWidth={1.8}>
+        <circle cx="12" cy="12" r="8.6" />
+        <path d="M7.3 9.3l2.7-1" />
+        <circle cx="9.3" cy="11.4" r="0.85" fill={color} stroke="none" />
+        <circle cx="14.7" cy="11.1" r="0.85" fill={color} stroke="none" />
+        <path d="M8 15.2c2.7 1.7 5.8 1.4 7.9-1" />
+      </svg>
+    );
+  }
+  if (id === "commentator") {
+    return (
+      <svg {...base} {...stroke} stroke={color} strokeWidth={1.8}>
+        <rect x="9.6" y="3.2" width="4.8" height="8.6" rx="2.4" />
+        <path d="M6.6 10.8a5.4 5.4 0 0 0 10.8 0" />
+        <path d="M12 16.2v3.4" />
+        <path d="M8.8 19.6h6.4" />
+        <path d="M3.2 8.4a3 3 0 0 0 0 4.4" />
+        <path d="M20.8 8.4a3 3 0 0 1 0 4.4" />
+      </svg>
+    );
+  }
+  return (
+    <svg {...base} {...stroke} stroke={color} strokeWidth={1.8}>
+      <rect x="5" y="5" width="14" height="15.6" rx="2.4" />
+      <rect x="9" y="3" width="6" height="3.6" rx="1.5" fill="#ffffff" />
+      <path d="M8.8 12.8l2.3 2.3 4.3-4.6" />
+    </svg>
+  );
+}
+
+function FlagIcon({ size = 14, color = "#101114" }: { size?: number; color?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" width={size} height={size} {...stroke} stroke={color} strokeWidth={1.9} aria-hidden="true">
+      <path d="M6 21V4" />
+      <path d="M6 5h11.6l-2.6 3.6 2.6 3.6H6" />
+    </svg>
+  );
+}
+
+function SparkleIcon({ size = 12, color = "currentColor" }: { size?: number; color?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" width={size} height={size} fill={color} aria-hidden="true">
+      <path d="M10.6 3.2l1.8 5 5 1.8-5 1.8-1.8 5-1.8-5-5-1.8 5-1.8z" />
+      <path d="M18.4 14.2l.9 2.3 2.3.9-2.3.9-.9 2.3-.9-2.3-2.3-.9 2.3-.9z" />
+    </svg>
+  );
+}
+
+function MemoryIcon({ size = 15, color = "#101114" }: { size?: number; color?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" width={size} height={size} {...stroke} stroke={color} strokeWidth={1.7} aria-hidden="true">
+      <rect x="7" y="7" width="10" height="10" rx="2.4" />
+      <rect x="10.4" y="10.4" width="3.2" height="3.2" rx="0.8" />
+      <path d="M10 3.6V7M14 3.6V7M10 17v3.4M14 17v3.4M3.6 10H7M3.6 14H7M17 10h3.4M17 14h3.4" />
+    </svg>
+  );
+}
+
+function ChevronDownIcon({ size = 14 }: { size?: number }) {
+  return (
+    <svg viewBox="0 0 24 24" width={size} height={size} {...stroke} stroke="currentColor" strokeWidth={2} aria-hidden="true">
+      <path d="M6 9l6 6 6-6" />
+    </svg>
+  );
+}
+
+function CloseIcon({ size = 13 }: { size?: number }) {
+  return (
+    <svg viewBox="0 0 24 24" width={size} height={size} {...stroke} stroke="currentColor" strokeWidth={2} aria-hidden="true">
+      <path d="M6 6l12 12M18 6L6 18" />
     </svg>
   );
 }
@@ -538,11 +641,19 @@ function TalkPanel({
             : "btn-line"
         } disabled:opacity-40`}
       >
-        {transcribing
-          ? "正在听写…"
-          : recording
-            ? "● 正在听你说…松开结束"
-            : "🎤 按住说话（松开发送）"}
+        {transcribing ? (
+          "正在听写…"
+        ) : recording ? (
+          <span className="inline-flex items-center justify-center gap-2">
+            <span className="anim-breathe inline-block h-2 w-2 rounded-full bg-white" aria-hidden="true" />
+            正在听你说…松开结束
+          </span>
+        ) : (
+          <span className="inline-flex items-center justify-center gap-2">
+            <MicIcon size={15} color="#101114" />
+            按住说话（松开发送）
+          </span>
+        )}
       </button>
       <form
         className="mt-3 flex gap-2"
@@ -584,7 +695,6 @@ function RemarkCard({
   snapshotUrl?: string | null;
   persona: PersonaId;
 }) {
-  const meta = PERSONA_BY_ID[persona];
   if (remark.role === "user") {
     return (
       <div className="anim-rise flex justify-end">
@@ -597,6 +707,8 @@ function RemarkCard({
   const isError = remark.text.startsWith("⚠️");
   const isSummary = remark.kind === "summary";
   const isProactive = remark.kind === "proactive";
+  // Error lines are kept in the data with a warning marker; show them cleanly.
+  const displayText = isError ? remark.text.replace(/^⚠️\s*/, "") : remark.text;
   const bubbleClass = isError
     ? "border-amber-300/70 bg-amber-50 text-amber-900"
     : isSummary
@@ -610,9 +722,7 @@ function RemarkCard({
     <div className="anim-rise flex gap-2.5">
       <div className="mt-0.5 shrink-0">
         <Orb size={30} pal={PERSONA_PAL[persona]}>
-          <span className="text-[13px]" aria-hidden="true">
-            {isSummary ? "🏁" : meta.emoji}
-          </span>
+          {isSummary ? <FlagIcon size={13} /> : <PersonaIcon id={persona} size={15} />}
         </Orb>
       </div>
       <div
@@ -621,9 +731,15 @@ function RemarkCard({
         <div className="mb-1 flex flex-wrap items-center gap-1.5">
           {remark.kind === "greeting" && <span className={chip}>开场</span>}
           {remark.kind === "reply" && <span className={chip}>接话</span>}
+          {isError && (
+            <span className="rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+              出错了
+            </span>
+          )}
           {isProactive && (
-            <span className="rounded-full border border-violet-300 bg-violet-100 px-2 py-0.5 text-[10px] font-semibold text-violet-700">
-              ✨ 主动搭话
+            <span className="inline-flex items-center gap-1 rounded-full border border-violet-300 bg-violet-100 px-2 py-0.5 text-[10px] font-semibold text-violet-700">
+              <SparkleIcon size={10} />
+              主动搭话
             </span>
           )}
           {isSummary && (
@@ -646,7 +762,7 @@ function RemarkCard({
           ))}
         </div>
         <p className="whitespace-pre-wrap break-words text-[15px] leading-relaxed">
-          {remark.text}
+          {displayText}
         </p>
         {snapshotUrl && (
           <a href={snapshotUrl} target="_blank" rel="noreferrer">
@@ -849,9 +965,7 @@ function MemoriesPanel({ userId }: { userId: Id<"users"> }) {
       >
         <div className="flex items-center gap-3">
           <Orb size={30} pal="pal-friend">
-            <span className="text-[13px]" aria-hidden="true">
-              🧠
-            </span>
+            <MemoryIcon size={15} />
           </Orb>
           <div>
             <h2 className="flex items-center gap-2 text-[15px] font-bold tracking-tight text-[#101114]">
@@ -866,10 +980,10 @@ function MemoriesPanel({ userId }: { userId: Id<"users"> }) {
           </div>
         </div>
         <span
-          className={`text-xs text-[#8a867c] transition-transform ${open ? "rotate-180" : ""}`}
+          className={`text-[#8a867c] transition-transform ${open ? "rotate-180" : ""}`}
           aria-hidden="true"
         >
-          ▾
+          <ChevronDownIcon size={15} />
         </span>
       </button>
       {open && (
@@ -898,7 +1012,7 @@ function MemoriesPanel({ userId }: { userId: Id<"users"> }) {
                 title="忘掉这条"
                 aria-label="忘掉这条记忆"
               >
-                ✕
+                <CloseIcon size={13} />
               </button>
             </div>
           ))}
@@ -1289,7 +1403,14 @@ function SessionView({
               }}
               className="btn-tint px-4 py-2 text-xs"
             >
-              {suggesting ? "正在想话题…" : "✨ 让它找个话题"}
+              {suggesting ? (
+                "正在想话题…"
+              ) : (
+                <span className="inline-flex items-center gap-1.5">
+                  <SparkleIcon size={12} />
+                  让它找个话题
+                </span>
+              )}
             </button>
           )}
           {live && (
@@ -1422,9 +1543,7 @@ function Landing({
                   >
                     {isSelected ? (
                       <span className="grid h-[36%] w-[36%] place-items-center rounded-full bg-white shadow-[0_8px_20px_-6px_rgba(16,17,20,.35)]">
-                        <span className="text-[20px]" aria-hidden="true">
-                          {item.emoji}
-                        </span>
+                        <PersonaIcon id={item.id} size={Math.round(size * 0.2)} />
                       </span>
                     ) : null}
                   </Orb>
