@@ -39,6 +39,64 @@ const CADENCES = [
   { label: "话痨", seconds: 5 },
 ] as const;
 
+/* ---------- spoken voice: browser speech synthesis ---------- */
+
+const VOICE_STYLES = [
+  { id: "natural", label: "自然", rate: 1.02, pitchOffset: 0 },
+  { id: "low", label: "低沉", rate: 0.94, pitchOffset: -0.22 },
+  { id: "bright", label: "清亮", rate: 1.08, pitchOffset: 0.22 },
+  { id: "fast", label: "连珠炮", rate: 1.2, pitchOffset: 0.05 },
+] as const;
+
+type VoiceStyleId = (typeof VOICE_STYLES)[number]["id"];
+
+type VoicePrefs = { voiceURI: string; style: VoiceStyleId };
+
+function loadVoicePrefs(): VoicePrefs {
+  try {
+    const raw = localStorage.getItem("sidecar_voice");
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<VoicePrefs>;
+      const style = VOICE_STYLES.some((s) => s.id === parsed.style)
+        ? (parsed.style as VoiceStyleId)
+        : "natural";
+      return {
+        voiceURI: typeof parsed.voiceURI === "string" ? parsed.voiceURI : "",
+        style,
+      };
+    }
+  } catch {
+    // ignore storage failures
+  }
+  return { voiceURI: "", style: "natural" };
+}
+
+let voicePrefs: VoicePrefs = loadVoicePrefs();
+
+function saveVoicePrefs(next: VoicePrefs) {
+  voicePrefs = next;
+  try {
+    localStorage.setItem("sidecar_voice", JSON.stringify(next));
+  } catch {
+    // ignore storage failures
+  }
+}
+
+/** Voices the browser can speak in; Chinese first, then everything else. */
+function availableVoices(): SpeechSynthesisVoice[] {
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+    return [];
+  }
+  const voices = window.speechSynthesis.getVoices();
+  const zh = voices.filter((v) => v.lang.toLowerCase().startsWith("zh"));
+  const rest = voices.filter(
+    (v) =>
+      !v.lang.toLowerCase().startsWith("zh") &&
+      (v.lang.toLowerCase().startsWith("en") || v.default),
+  );
+  return [...zh, ...rest];
+}
+
 const FEATURES = ["语音实时对话", "屏幕感知", "长期记忆", "主动找话题", "联网搜索"];
 
 function errorMessage(error: unknown): string {
@@ -71,13 +129,21 @@ function speakText(text: string, persona: PersonaId) {
   const synth = window.speechSynthesis;
   synth.cancel();
   const utterance = new SpeechSynthesisUtterance(text);
-  utterance.lang = "zh-CN";
-  utterance.rate = 1.02;
-  utterance.pitch = PERSONA_PITCH[persona];
-  const zhVoice = synth
-    .getVoices()
-    .find((voice) => voice.lang.toLowerCase().startsWith("zh"));
+  const style =
+    VOICE_STYLES.find((s) => s.id === voicePrefs.style) ?? VOICE_STYLES[0];
+  const voices = synth.getVoices();
+  const chosen = voicePrefs.voiceURI
+    ? voices.find((voice) => voice.voiceURI === voicePrefs.voiceURI)
+    : undefined;
+  const zhVoice =
+    chosen ?? voices.find((voice) => voice.lang.toLowerCase().startsWith("zh"));
+  utterance.lang = zhVoice?.lang ?? "zh-CN";
   if (zhVoice) utterance.voice = zhVoice;
+  utterance.rate = style.rate;
+  utterance.pitch = Math.max(
+    0.4,
+    Math.min(2, PERSONA_PITCH[persona] + style.pitchOffset),
+  );
   synth.speak(utterance);
 }
 
@@ -686,6 +752,105 @@ function TalkPanel({
 
 /* ---------- chat feed ---------- */
 
+/* ---------- voice style picker ---------- */
+
+function VoicePicker({ persona }: { persona: PersonaId }) {
+  const [open, setOpen] = useState(false);
+  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>(() =>
+    availableVoices(),
+  );
+  const [prefs, setPrefs] = useState<VoicePrefs>(() => voicePrefs);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    const refresh = () => setVoices(availableVoices());
+    refresh();
+    window.speechSynthesis.addEventListener("voiceschanged", refresh);
+    return () =>
+      window.speechSynthesis.removeEventListener("voiceschanged", refresh);
+  }, []);
+
+  const update = (next: VoicePrefs) => {
+    saveVoicePrefs(next);
+    setPrefs(next);
+  };
+
+  const styleLabel =
+    VOICE_STYLES.find((s) => s.id === prefs.style)?.label ?? "自然";
+  const chosenVoice = voices.find((v) => v.voiceURI === prefs.voiceURI);
+
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        className="inline-flex max-w-[11rem] items-center gap-1.5 rounded-full border border-[#e3ddd2] bg-white px-2.5 py-1 text-[11px] font-medium text-[#4b4f57] transition hover:border-[#101114]"
+      >
+        <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[#101114]" />
+        <span className="truncate">
+          {`${chosenVoice ? chosenVoice.name.replace(/ - .*$/, "") : "声音"} · ${styleLabel}`}
+        </span>
+      </button>
+      {open && (
+        <div className="anim-fade absolute right-0 top-[calc(100%+8px)] z-30 w-72 rounded-2xl border border-[#e3ddd2] bg-white p-3.5 shadow-[0_24px_50px_-20px_rgba(16,17,20,.35)]">
+          <p className="text-[11px] font-semibold text-[#101114]">
+            朗读声音
+            <span className="ml-1 font-normal text-[#9a958a]">由浏览器提供</span>
+          </p>
+          <select
+            value={prefs.voiceURI}
+            onChange={(event) =>
+              update({ ...prefs, voiceURI: event.target.value })
+            }
+            aria-label="选择朗读声音"
+            className="mt-1.5 w-full rounded-xl border border-[#ddd6ca] bg-white px-2.5 py-1.5 text-xs text-[#101114] focus:border-[#101114] focus:outline-none"
+          >
+            <option value="">自动（优先中文声音）</option>
+            {voices.map((voice) => (
+              <option key={voice.voiceURI} value={voice.voiceURI}>
+                {voice.name} · {voice.lang}
+              </option>
+            ))}
+          </select>
+          {voices.length === 0 && (
+            <p className="mt-1.5 text-[11px] text-[#9a958a]">
+              这个浏览器还没报告可用声音，先点「试听一句」看看。
+            </p>
+          )}
+          <p className="mt-3 text-[11px] font-semibold text-[#101114]">风格</p>
+          <div className="mt-1.5 flex flex-wrap gap-1.5">
+            {VOICE_STYLES.map((style) => (
+              <button
+                key={style.id}
+                type="button"
+                onClick={() => update({ ...prefs, style: style.id })}
+                aria-pressed={prefs.style === style.id}
+                className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
+                  prefs.style === style.id
+                    ? "bg-[#101114] text-white"
+                    : "border border-[#e3ddd2] bg-white text-[#6b6e76] hover:text-[#101114]"
+                }`}
+              >
+                {style.label}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() =>
+              speakText("你好呀，是这样的声音，还可以吗？", persona)
+            }
+            className="mt-3 w-full rounded-full border border-[#e3ddd2] bg-white px-3 py-1.5 text-xs font-medium text-[#101114] transition hover:border-[#101114]"
+          >
+            试听一句
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function RemarkCard({
   remark,
   snapshotUrl,
@@ -870,6 +1035,7 @@ function Feed({
               {muted ? "已静音" : "自动朗读"}
             </button>
           )}
+          {live && <VoicePicker persona={session.persona} />}
           <span className="text-[11px] text-[#9a958a]">
             {totalScore.length} 条点评
           </span>

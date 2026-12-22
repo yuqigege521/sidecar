@@ -13,7 +13,7 @@
 - **Auth:** none
 - **AI models:** gpt-4o-mini (code default in `convex/llm.ts`; the deployment picks the real model through `OPENAI_MODEL`)
 - **Started:** 2026-12-22T21:10:58Z
-- **Last updated:** 2026-12-22T23:07:41Z
+- **Last updated:** 2026-12-22T23:17:05Z
 
 ## Partner evidence
 
@@ -41,3 +41,6 @@ The dark glass restyle was rejected as still ugly, so I looked at how voice AI p
 
 ### 2026-12-22
 Replaced every emoji in the UI with hand-drawn 24px stroke SVG icons (shared stroke style): two-person glyph for 老友, grinning face for 损友, mic with sound waves for 解说员, cap + check for 教练, flag for the scorecard, sparkle for 主动搭话 / 让它找个话题, chip for the memory panel, close and chevron glyphs; error remarks now show a text 出错了 chip instead of a warning emoji, and the summary text drops its emoji prefixes. Republished to `https://outgoing-mouse-31.convex.site`, refreshed screenshots, verified live (`src/App.tsx`, `convex/ai.ts`, `docs/screenshots/`).
+
+### 2026-12-22
+Added a voice style picker to the chat feed: a pill in the feed header opens a popover listing every voice the browser's speech synthesis reports (Chinese voices first) plus four delivery styles (自然 / 低沉 / 清亮 / 连珠炮 — rate and pitch presets) and a 试听一句 preview button; the choice is stored in `localStorage` (`sidecar_voice`) and applied by `speakText` on top of the persona pitch. Republished and verified live in a headless browser: 7 voices listed, switching to 低沉 updates the pill and persists (`src/App.tsx`, `docs/screenshots/`).
