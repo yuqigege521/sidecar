@@ -13,7 +13,7 @@
 - **Auth:** none
 - **AI models:** gpt-4o-mini (code default in `convex/llm.ts`; the deployment picks the real model through `OPENAI_MODEL`)
 - **Started:** 2026-12-22T21:10:58Z
-- **Last updated:** 2026-12-22T23:28:39Z
+- **Last updated:** 2026-12-22T23:55:43Z
 
 ## Partner evidence
 
@@ -47,3 +47,6 @@ Added a voice style picker to the chat feed: a pill in the feed header opens a p
 
 ### 2026-12-22
 Switched spoken replies to AssemblyAI Text-to-Speech (the browser voice stays as a fallback): a new `tts.speak` action posts the line to `tts.us.assemblyai.com/v1/speech` (wav, language chinese/cantonese), stores the audio in Convex file storage and caches it in a `ttsClips` table keyed by voice + language + text, so repeated lines are not billed twice. The voice pill now has a 朗读引擎 switch (AssemblyAI TTS / 浏览器语音), 8 AssemblyAI voices (Hongbin 普通话, Hei-tung 粤语, Selena, Charlotte, Montgomery, Wallace, Arno, Darla), the four style presets scale playback rate, and barge-in stops the audio clip as well as speech synthesis. Verified live in a headless browser: the picker lists the voices, 试听一句 fetches the cached clip, engine choice persists (`convex/tts.ts`, `convex/ttsStore.ts`, `convex/schema.ts`, `src/App.tsx`, `README.md`, `docs/screenshots/voice-picker.png`).
+
+### 2026-12-22
+Phone-width polish: at 390 px the orb hero and the four persona orbs overflowed the page (scrollWidth 443) and the orb row was cropped on the login screen; the feed header pills squeezed onto two lines and the 选择屏幕 button wrapped. Added a `useIsNarrow` hook so the hero shows three orbs (56/104/60) and the persona picker shrinks (96/58/42) below 640 px, made the feed header wrap cleanly with nowrap pills and a `min(20rem, 100vw − 2.5rem)` popover, and kept small buttons on one line. Re-measured on the live URL: landing and session scrollWidth both 390 = viewport, zero console errors; README now shows the mobile screenshots (`src/App.tsx`, `docs/screenshots/mobile-landing.png`, `docs/screenshots/mobile-session.png`, `README.md`).

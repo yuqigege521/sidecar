@@ -141,6 +141,22 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** True on narrow (phone) viewports: orb rows shrink so nothing overflows. */
+function useIsNarrow(breakpoint = 640): boolean {
+  const [narrow, setNarrow] = useState<boolean>(() =>
+    typeof window === "undefined" ? false : window.innerWidth < breakpoint,
+  );
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const mq = window.matchMedia(`(max-width: ${breakpoint - 1}px)`);
+    const update = () => setNarrow(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, [breakpoint]);
+  return narrow;
+}
+
 function formatClock(totalSeconds: number): string {
   const s = Math.max(0, Math.floor(totalSeconds));
   const m = Math.floor(s / 60);
@@ -424,14 +440,17 @@ function Equalizer({ live }: { live: boolean }) {
   );
 }
 
-/** The hero row of glowing orbs (like the voice AI landing pages). */
+/** The hero row of glowing orbs (like the voice AI landing pages).
+ *  On narrow screens the outer pair is dropped and the rest shrinks. */
 function OrbHero({ centerPal = "pal-friend", active }: { centerPal?: string; active?: boolean }) {
-  const sizes = [64, 112, 176, 96, 56];
+  const narrow = useIsNarrow();
+  const sizes = narrow ? [56, 104, 60] : [64, 112, 176, 96, 56];
+  const centerIndex = narrow ? 1 : 2;
   return (
-    <div className="orb-grid gap-4 sm:gap-7" aria-hidden="true">
+    <div className="orb-grid gap-3 sm:gap-7" aria-hidden="true">
       {sizes.map((size, index) => {
-        const isCenter = index === 2;
-        const isSide = index === 1 || index === 3;
+        const isCenter = index === centerIndex;
+        const isSide = !isCenter && Math.abs(index - centerIndex) === 1;
         return (
           <div key={index} className={isCenter ? "relative" : ""}>
             {isCenter && active && (
@@ -580,14 +599,17 @@ function ScreenPanel({
           </p>
         </div>
         {sharing ? (
-          <button onClick={stopShare} className="btn-line px-3.5 py-1.5 text-xs">
+          <button
+            onClick={stopShare}
+            className="btn-line shrink-0 whitespace-nowrap px-3.5 py-1.5 text-xs"
+          >
             停止共享
           </button>
         ) : (
           <button
             onClick={startShare}
             disabled={!live}
-            className="btn-dark px-4 py-2 text-xs"
+            className="btn-dark shrink-0 whitespace-nowrap px-4 py-2 text-xs"
           >
             选择屏幕
           </button>
@@ -901,13 +923,13 @@ function VoicePicker({ persona }: { persona: PersonaId }) {
         type="button"
         onClick={() => setOpen(!open)}
         aria-expanded={open}
-        className="inline-flex max-w-[12rem] items-center gap-1.5 rounded-full border border-[#e3ddd2] bg-white px-2.5 py-1 text-[11px] font-medium text-[#4b4f57] transition hover:border-[#101114]"
+        className="inline-flex max-w-[9rem] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[#e3ddd2] bg-white px-2.5 py-1 text-[11px] font-medium text-[#4b4f57] transition hover:border-[#101114] sm:max-w-[12rem]"
       >
         <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[#101114]" />
         <span className="truncate">{`${pillLabel} · ${styleLabel}`}</span>
       </button>
       {open && (
-        <div className="anim-fade absolute right-0 top-[calc(100%+8px)] z-30 w-80 rounded-2xl border border-[#e3ddd2] bg-white p-3.5 shadow-[0_24px_50px_-20px_rgba(16,17,20,.35)]">
+        <div className="anim-fade absolute right-0 top-[calc(100%+8px)] z-30 w-[min(20rem,calc(100vw-2.5rem))] rounded-2xl border border-[#e3ddd2] bg-white p-3.5 shadow-[0_24px_50px_-20px_rgba(16,17,20,.35)]">
           <p className="text-[11px] font-semibold text-[#101114]">朗读引擎</p>
           <div className="mt-1.5 flex gap-1.5">
             {(
@@ -1182,16 +1204,16 @@ function Feed({
 
   return (
     <section className="card flex min-h-0 flex-col p-5 sm:p-6">
-      <div className="mb-3 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <h2 className="text-[15px] font-bold tracking-tight text-[#101114]">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-x-2 gap-y-2">
+        <div className="flex shrink-0 items-center gap-2">
+          <h2 className="whitespace-nowrap text-[15px] font-bold tracking-tight text-[#101114]">
             {live ? "实时聊天" : "聊天记录"}
           </h2>
           {live && (
-            <span className="anim-breathe h-2 w-2 rounded-full bg-emerald-500" />
+            <span className="anim-breathe h-2 w-2 shrink-0 rounded-full bg-emerald-500" />
           )}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
           {live && (
             <button
               type="button"
@@ -1200,7 +1222,7 @@ function Feed({
                 setMuted(next);
                 if (next) stopSpeaking();
               }}
-              className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+              className={`shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
                 muted
                   ? "border-[#e3ddd2] bg-white text-[#8a867c]"
                   : "border-[#101114]/20 bg-[#101114] text-white"
@@ -1210,9 +1232,11 @@ function Feed({
             </button>
           )}
           {live && <VoicePicker persona={session.persona} />}
-          <span className="text-[11px] text-[#9a958a]">
-            {totalScore.length} 条点评
-          </span>
+          {totalScore.length > 0 && (
+            <span className="hidden whitespace-nowrap text-[11px] text-[#9a958a] sm:inline">
+              {totalScore.length} 条点评
+            </span>
+          )}
         </div>
       </div>
       {!live && (
@@ -1835,9 +1859,11 @@ function Landing({
   const greeting =
     hour < 6 ? "凌晨好" : hour < 12 ? "上午好" : hour < 14 ? "中午好" : hour < 18 ? "下午好" : "晚上好";
   const selected = PERSONA_BY_ID[persona];
+  const narrow = useIsNarrow();
   const orbSize = (id: PersonaId) => {
     const order = PERSONAS.findIndex((item) => item.id === id);
     const diff = Math.abs(order - PERSONAS.findIndex((item) => item.id === persona));
+    if (narrow) return diff === 0 ? 96 : diff === 1 ? 58 : 42;
     return diff === 0 ? 168 : diff === 1 ? 108 : 80;
   };
 
@@ -1858,7 +1884,7 @@ function Landing({
         aria-label="选择人格"
         style={{ animationDelay: "80ms" }}
       >
-        <div className="orb-grid gap-5 sm:gap-8">
+        <div className={`orb-grid ${narrow ? "gap-2.5" : "gap-5 sm:gap-8"}`}>
           {PERSONAS.map((item) => {
             const isSelected = item.id === persona;
             const size = orbSize(item.id);

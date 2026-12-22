@@ -12,6 +12,10 @@ Built for **Build Break** (https://buildbreak.sh) with **Convex**, **AssemblyAI*
 | --- | --- | --- |
 | ![login](docs/screenshots/login.png) | ![landing](docs/screenshots/landing.png) | ![session](docs/screenshots/session.png) |
 
+| Mobile landing | Mobile session |
+| --- | --- |
+| ![mobile landing](docs/screenshots/mobile-landing.png) | ![mobile session](docs/screenshots/mobile-session.png) |
+
 ## What it does
 
 - **🎙 语音对话** — press “开始语音对话” and just talk. Your mic is streamed (16 kHz PCM) to AssemblyAI’s real-time streaming WebSocket through a short-lived token minted on the server. Every finished sentence goes to the agent, which replies out loud — by default through **AssemblyAI Text-to-Speech** (`convex/tts.ts`, cached in Convex file storage), with the browser’s speech synthesis as a fallback. The voice pill in the chat header lets you pick the engine, a voice (8 AssemblyAI voices incl. Mandarin Hongbin and Cantonese Hei-tung, or any browser voice) and a delivery style (自然 / 低沉 / 清亮 / 连珠炮). Start talking while it speaks and it stops (barge-in).
