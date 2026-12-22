@@ -4,7 +4,7 @@
 - **Event:** Build Break
 - **What it does:** A voice-first companion that chats with you out loud, remembers what you tell it, watches a shared screen when you let it, and brings up topics or follow-ups on its own.
 - **Live app:** https://outgoing-mouse-31.convex.site
-- **Repo:** none
+- **Repo:** https://github.com/yuqigege521/sidecar
 - **Frontend:** Convex static hosting
 - **Convex deployment:** https://outgoing-mouse-31.convex.cloud
 - **Components:** @convex-dev/agent
@@ -13,7 +13,7 @@
 - **Auth:** none
 - **AI models:** gpt-4o-mini (code default in `convex/llm.ts`; the deployment picks the real model through `OPENAI_MODEL`)
 - **Started:** 2026-12-22T21:10:58Z
-- **Last updated:** 2026-12-22T22:36:26Z
+- **Last updated:** 2026-12-22T22:47:26Z
 
 ## Partner evidence
 
@@ -32,3 +32,6 @@ Repositioned Sidecar toward a voice-first companion (老友/陪玩): device-base
 
 ### 2026-12-22
 Put the built frontend online on the Convex deployment itself: the Vite production bundle is uploaded to Convex file storage and served by HTTP actions at `https://outgoing-mouse-31.convex.site` (`/`, `/index.html`, `/convex.svg`, `/assets/*`), registered in a `siteFiles` table, so the app opens from one URL without a dev server pointing at the cloud deployment. Verified in a headless browser: the login screen renders, signing in shows the landing page, and there are no failed requests (`convex/http.ts`, `convex/site.ts`, `convex/schema.ts`, `scripts/publish-site.mjs`, `package.json`, `dist/`).
+
+### 2026-12-22
+Redesigned the frontend into a dark glass look (animated gradient stage, glass cards, gradient buttons, a voice orb with ring ripple and equalizer while listening, persona tiles, memories panel, toast) and added a project README; published the new build to `https://outgoing-mouse-31.convex.site`, and the site publisher now removes stale hashed assets from earlier builds. Verified the live URL in a headless browser across the login, landing and session screens with no console errors, then initialized Git and published the repository at https://github.com/yuqigege521/sidecar (`src/App.tsx`, `src/index.css`, `index.html`, `README.md`, `scripts/publish-site.mjs`, `convex/site.ts`).
