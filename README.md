@@ -26,6 +26,7 @@ Built for **Build Break** (https://buildbreak.sh) with **Convex**, **AssemblyAI*
 - **✨ 主动搭话** — if you mention something that resolves later (“驾照考试在下个月”), it schedules a follow-up and comes back to ask how it went. A 30-minute cron looks for something to bring up for users with proactive check-ins on, using memories, the latest screen activity and the recent chat lines + optional web search. There is also a manual “让它找个话题” button, and a “主动搭话 · 开/关” pill in the header to switch check-ins off.
 - **人格** — 老友 (default, anything-goes companion), 损友 (roast), 解说员 (commentator) and 教练 (coach).
 - **收尾记分卡** — ending a session generates a recap with highlights and one piece of advice.
+- **主页演示** — the home page (and the sign-in gate) shows a scripted evening: a game on screen, the friend noticing it, a proactive check-in about an exam it remembered, and a web-backed answer. It is built from the same bubbles and chips as the real feed, replays in order when it scrolls into view, and has a “再看一遍” button (`src/App.tsx` DemoShowcase).
 
 ## Stack
 

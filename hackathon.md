@@ -13,7 +13,7 @@
 - **Auth:** WorkOS
 - **AI models:** gpt-4o-mini (code default in `convex/llm.ts`; the deployment picks the real model through `OPENAI_MODEL`)
 - **Started:** 2026-12-22T21:10:58Z
-- **Last updated:** 2026-12-23T10:20:30Z
+- **Last updated:** 2026-12-23T10:33:30Z
 
 ## Partner evidence
 
@@ -75,3 +75,6 @@ Experience polish so it talks like a normal friend: (1) every screen remark now 
 
 ### 2026-12-23
 Nickname fix: a WorkOS sign-in showed the placeholder “朋友” because the AuthKit access token Convex validates carries no name/email claims, so the user row was created from the backend fallback. The app now reads the AuthKit profile (`useAuth().user` — firstName + lastName, else the email local part) and passes it as the nickname when claiming, upgrades an account still stuck on the placeholder on the next load, and the backend `loginWithWorkos` also upgrades a placeholder nickname from identity claims when they are present. Clicking the nickname in the header now opens an inline rename (`users.setNickname`, trimmed to 24 chars, caller-only via authz). 63 tests pass (placeholder upgrade from claims / from a provided name, setNickname trimming/clipping/blank rejection and cross-account refusal); the live bundle carries the rename UI (`convex/users.ts`, `src/App.tsx`, `convex/sidecar.test.ts`, `README.md`).
+
+### 2026-12-23
+Added a scripted homepage demo (`DemoShowcase`): a Friday-evening moment where the friend comments on a League of Legends screen (activity label + 8/10 score), then proactively checks in about the driving exam it remembers, and answers a nervous reply with a web-backed tip (— with the matching chips from the real feed: 它看出你在 / 主动搭话 / 接话 / #联网 / 节目效果 and a 它记得的你 strip). It sits on the landing page between the feature chips and 最近的对话, and on the sign-in gate under the chips; the same bubble and orb components are used so it blends into the design. It replays in order via an IntersectionObserver when scrolled into view, with a 再看一遍 button. Verified on the live sign-in gate and on a device-mode build of the landing page: demo present, zero console errors, no horizontal overflow at 1440 px; screenshots in docs/screenshots (`src/App.tsx`, `README.md`, `docs/screenshots/demo-landing.png`, `docs/screenshots/demo-gate.png`).
