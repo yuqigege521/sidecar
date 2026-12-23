@@ -13,7 +13,7 @@
 - **Auth:** WorkOS
 - **AI models:** gpt-4o-mini (code default in `convex/llm.ts`; the deployment picks the real model through `OPENAI_MODEL`)
 - **Started:** 2026-12-22T21:10:58Z
-- **Last updated:** 2026-12-23T13:05:00Z
+- **Last updated:** 2026-12-23T13:20:00Z
 
 ## Partner evidence
 
@@ -90,3 +90,6 @@ Product-hardening pass to make it feel like something you'd actually keep instal
 
 ### 2026-12-23
 Functional completeness pass: (1) **chat replies can point at the screen** — the chat JSON now has an optional `focus` box relative to the newest screenshot (same rules as screen remarks); `parseChatOutput` reads it through `toFocus`, `loadScreenImages` returns the newest snapshot id, and the reply remark is stored with that `snapshotId` + focus, so the chat shows the ring on the screenshot (zoomable) and the Electron overlay rings the real screen while it speaks — the web-search second pass asks for `{"reply":"...","focus":null}` and its focus wins when it replaces the draft. (2) **no stale-frame pile-up** — with fast auto-capture several `reactToSnapshot` jobs could queue and answer old frames out of order; `reactToSnapshot` now checks `latestSnapshotIdInternal` and bows out when a newer frame exists. (3) `speakText` attaches a catch to every parallel TTS request so bailing out on a failed first sentence no longer leaves unhandled rejections; dropped the unused `tryParseJson` import. 101 tests pass (new: reply focus parsing incl. junk/null, latest snapshot guard); live check: a fake “保存失败” dialog + question “该点哪个按钮？指一下” → reply carried snapshotId and focus {x:0.363,y:0.486,w:0.215,h:0.069} over the 确定 button (`convex/parse.ts`, `convex/ai.ts`, `convex/sidecar.ts`, `convex/parse.test.ts`, `convex/sidecar.test.ts`, `src/App.tsx`, `README.md`).
+
+### 2026-12-23
+Home-page notice for proactive lines: while you're on the landing page the friend still speaks into the live conversation (cron/topic tick) but the chat feed isn't mounted there, so its line went unseen. Added a `sidecar.latestRemark` query (newest agent line, skipping user lines, errors and scorecards) and a “它刚才说：… / 它刚主动来找你：…” card on the landing page with the newest line + a “回它一句 →” button that opens the conversation; new lines there also bump the background title/notification. 103 tests pass (new: latestRemark filters, empty session); e2e on a device-mode build: seeded a live session + remark, landing showed the notice, clicking the button entered the session view, zero console errors (`convex/sidecar.ts`, `convex/sidecar.test.ts`, `src/App.tsx`, `README.md`).

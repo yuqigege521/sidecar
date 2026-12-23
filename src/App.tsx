@@ -2315,6 +2315,27 @@ function Landing({
 }) {
   const ensureSession = useMutation(api.sidecar.ensureSession);
   const sessions = useQuery(api.sidecar.listSessions, { userId: user._id });
+  // While you're on the home page the friend may still speak (proactive
+  // check-ins land in the live conversation): surface its newest line here.
+  const liveSession = (sessions ?? []).find(
+    (session) => session.status === "live",
+  );
+  const latest = useQuery(
+    api.sidecar.latestRemark,
+    liveSession ? { sessionId: liveSession._id } : "skip",
+  );
+  const lastNoticedRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!latest) return;
+    if (lastNoticedRef.current === null) {
+      lastNoticedRef.current = latest.createdAt;
+      return;
+    }
+    if (latest.createdAt > lastNoticedRef.current) {
+      lastNoticedRef.current = latest.createdAt;
+      notifyBackground(latest.text);
+    }
+  }, [latest]);
   const [persona, setPersona] = useState<PersonaId>("friend");
   const [title, setTitle] = useState("");
   const [starting, setStarting] = useState(false);
@@ -2374,6 +2395,33 @@ function Landing({
           挑一个今天想陪你的人格。可以对着它说话，也可以打字；让它看一眼你的屏幕，它会记住你聊过的事，隔一会儿还会主动回来搭话。
         </p>
       </section>
+
+      {latest && liveSession && (
+        <section
+          className="anim-rise card mx-auto mt-8 flex max-w-2xl flex-wrap items-center gap-3 px-4 py-3 text-left sm:px-5"
+          aria-label="它刚说的话"
+          style={{ animationDelay: "40ms" }}
+        >
+          <Orb size={30} pal={PERSONA_PAL[liveSession.persona]}>
+            <PersonaIcon id={liveSession.persona} size={15} />
+          </Orb>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[11px] text-[#8a867c]">
+              {latest.kind === "proactive" ? "它刚主动来找你：" : "它刚才说："}
+            </span>
+            <span className="mt-0.5 block break-words text-sm leading-relaxed text-[#101114]">
+              {latest.text}
+            </span>
+          </span>
+          <button
+            type="button"
+            onClick={() => onCreated(liveSession._id)}
+            className="btn-dark shrink-0 px-4 py-2 text-xs"
+          >
+            回它一句 →
+          </button>
+        </section>
+      )}
 
       {showOnboarding && (
         <section

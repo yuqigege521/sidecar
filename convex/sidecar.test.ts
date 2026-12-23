@@ -480,6 +480,61 @@ describe("sessions and remarks", () => {
   });
 });
 
+describe("latestRemark (home-page notice)", () => {
+  it("returns the newest agent line, skipping user lines, errors and scorecards", async () => {
+    const s = await test_latestRemark();
+    expect(s.text).toBe("对了，考试怎么样了？");
+    expect(s.kind).toBe("proactive");
+  });
+
+  async function test_latestRemark() {
+    const t = makeT();
+    const userId = await makeUser(t, "dev-notice", "阿泽");
+    const sessionId = await makeSession(t, userId);
+    await t.mutation(internal.sidecar.addAgentRemark, {
+      sessionId,
+      kind: "greeting",
+      text: "嗨，今天想聊点什么？",
+      tags: [],
+    });
+    await t.mutation(internal.sidecar.addUserRemark, { sessionId, text: "在吗" });
+    await t.mutation(internal.sidecar.addAgentRemark, {
+      sessionId,
+      kind: "reply",
+      text: "在的",
+      tags: [],
+    });
+    await t.mutation(internal.sidecar.addAgentRemark, {
+      sessionId,
+      kind: "proactive",
+      text: "对了，考试怎么样了？",
+      tags: ["主动"],
+    });
+    // Newer rows that must be ignored by the notice.
+    await t.mutation(internal.sidecar.addAgentRemark, {
+      sessionId,
+      kind: "summary",
+      text: "收尾记分卡",
+      tags: [],
+    });
+    await t.mutation(internal.sidecar.addAgentRemark, {
+      sessionId,
+      kind: "reply",
+      text: "⚠️ 模型出错了",
+      tags: [],
+    });
+    const latest = await t.query(api.sidecar.latestRemark, { sessionId });
+    return latest as { text: string; kind: string };
+  }
+
+  it("is null for a session with nothing said yet", async () => {
+    const t = makeT();
+    const userId = await makeUser(t, "dev-notice2", "阿泽");
+    const sessionId = await makeSession(t, userId);
+    expect(await t.query(api.sidecar.latestRemark, { sessionId })).toBeNull();
+  });
+});
+
 describe("latest snapshot guard", () => {
   it("latestSnapshotIdInternal points at the newest snapshot of a session", async () => {
     const t = makeT();

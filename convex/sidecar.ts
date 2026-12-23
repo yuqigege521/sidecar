@@ -624,6 +624,37 @@ export const clearMyData = mutation({
   },
 });
 
+/**
+ * The newest thing the friend said in a session (its own words, not an error
+ * or a scorecard). Used for the home-page “it just said…” notice.
+ */
+export const latestRemark = query({
+  args: { sessionId: v.id("sessions") },
+  handler: async (ctx, args) => {
+    const session = await assertCanAccessSession(ctx, args.sessionId);
+    if (!session) return null;
+    const recent = await ctx.db
+      .query("remarks")
+      .withIndex("by_session", (q) => q.eq("sessionId", args.sessionId))
+      .order("desc")
+      .take(16);
+    const hit = recent.find(
+      (remark) =>
+        remark.role === "agent" &&
+        remark.kind !== "summary" &&
+        !remark.text.startsWith("⚠️"),
+    );
+    return hit
+      ? {
+          _id: hit._id,
+          text: hit.text,
+          kind: hit.kind,
+          createdAt: hit.createdAt,
+        }
+      : null;
+  },
+});
+
 /** Recent sessions of one user, newest first. */
 export const listSessions = query({
   args: { userId: v.id("users") },
