@@ -9,6 +9,7 @@ import { describeError, getChatModel, tryParseJson } from "./llm";
 import { assertCanAccessSessionFromAction } from "./authz";
 import { rateLimit } from "./rates";
 import { relatedMemoryLines } from "./memoryText";
+import { inQuietHours, msUntilQuietEnd } from "./quiet";
 
 const TONE: Record<string, string> = {
   friend:
@@ -227,6 +228,15 @@ export const deliverTopic = internalAction({
       userId: args.userId,
     });
     if (!user) return;
+    // Respect the user's quiet hours: come back once the night is over.
+    const quietFor = msUntilQuietEnd(user, Date.now());
+    if (quietFor > 0) {
+      await ctx.scheduler.runAfter(quietFor, internal.proactive.deliverTopic, {
+        userId: args.userId,
+        topicId: args.topicId,
+      });
+      return;
+    }
     const topic = await ctx.runQuery(internal.sidecar.getTopicInternal, {
       topicId: args.topicId,
     });
@@ -342,6 +352,8 @@ export const tick = internalAction({
     for (const user of users) {
       if (delivered >= 5) break;
       if (user.proactiveEnabled === false) continue;
+      // No unprompted check-ins during the user's night.
+      if (inQuietHours(user, now)) continue;
       const cadenceMs = (user.proactiveCadenceMinutes ?? 45) * 60_000;
       if (user.lastProactiveAt && now - user.lastProactiveAt < cadenceMs) continue;
       // Give brand-new users a few minutes to settle in before speaking first.

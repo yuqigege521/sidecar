@@ -527,6 +527,86 @@ export const deleteThreadMessages = internalAction({
   },
 });
 
+/**
+ * Wipe everything this user has: sessions (and their remarks, screenshots,
+ * files and agent threads), memories (local + Supermemory) and topics.
+ * The account row itself stays, so they can keep using the app.
+ */
+export const clearMyData = mutation({
+  args: { userId: v.id("users") },
+  handler: async (ctx, args) => {
+    await assertCanAccessUser(ctx, args.userId);
+    let sessions = 0;
+    let remarks = 0;
+    let snapshots = 0;
+    let memories = 0;
+    let topics = 0;
+    const sessionRows = await ctx.db
+      .query("sessions")
+      .withIndex("by_user_startedAt", (q) => q.eq("userId", args.userId))
+      .order("desc")
+      .take(200);
+    for (const session of sessionRows) {
+      const sessionRemarks = await ctx.db
+        .query("remarks")
+        .withIndex("by_session", (q) => q.eq("sessionId", session._id))
+        .take(500);
+      for (const remark of sessionRemarks) {
+        await ctx.db.delete(remark._id);
+        remarks++;
+      }
+      const sessionSnapshots = await ctx.db
+        .query("snapshots")
+        .withIndex("by_session", (q) => q.eq("sessionId", session._id))
+        .take(500);
+      for (const snapshot of sessionSnapshots) {
+        try {
+          await ctx.storage.delete(snapshot.storageId);
+        } catch {
+          // already gone
+        }
+        await ctx.db.delete(snapshot._id);
+        snapshots++;
+      }
+      await ctx.db.delete(session._id);
+      sessions++;
+      if (session.threadId) {
+        await ctx.scheduler.runAfter(0, internal.sidecar.deleteThreadMessages, {
+          threadId: session.threadId,
+        });
+      }
+    }
+    const memoryRows = await ctx.db
+      .query("memories")
+      .withIndex("by_user", (q) => q.eq("userId", args.userId))
+      .order("desc")
+      .take(200);
+    for (const memory of memoryRows) {
+      await ctx.db.delete(memory._id);
+      memories++;
+      await ctx.scheduler.runAfter(0, internal.supermemory.forget, {
+        namespace: args.userId,
+        ...(memory.supermemoryId
+          ? { documentId: memory.supermemoryId }
+          : { query: memory.text }),
+      });
+    }
+    for (const status of ["pending", "used", "dismissed"] as const) {
+      const topicRows = await ctx.db
+        .query("topics")
+        .withIndex("by_user_status", (q) =>
+          q.eq("userId", args.userId).eq("status", status),
+        )
+        .take(200);
+      for (const topic of topicRows) {
+        await ctx.db.delete(topic._id);
+        topics++;
+      }
+    }
+    return { sessions, remarks, snapshots, memories, topics };
+  },
+});
+
 /** Recent sessions of one user, newest first. */
 export const listSessions = query({
   args: { userId: v.id("users") },

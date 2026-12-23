@@ -8,9 +8,19 @@ import {
 import { assertCanAccessUser } from "./authz";
 import { rateLimit } from "./rates";
 
+/** Clamp a browser timezone offset (minutes) to a sane range. */
+function normalizeTz(value: number | undefined): number | undefined {
+  if (typeof value !== "number" || !Number.isFinite(value)) return undefined;
+  return Math.max(-840, Math.min(840, Math.round(value)));
+}
+
 /** Enter the app: find or create the local device's user row. */
 export const login = mutation({
-  args: { deviceId: v.string(), nickname: v.string() },
+  args: {
+    deviceId: v.string(),
+    nickname: v.string(),
+    tzOffsetMinutes: v.optional(v.number()),
+  },
   handler: async (ctx, args) => {
     const deviceId = args.deviceId.trim();
     const nickname = args.nickname.trim().slice(0, 24) || "朋友";
@@ -21,8 +31,13 @@ export const login = mutation({
       .withIndex("by_device", (q) => q.eq("deviceId", deviceId))
       .first();
     const now = Date.now();
+    const tz = normalizeTz(args.tzOffsetMinutes);
     if (existing) {
-      await ctx.db.patch(existing._id, { nickname, lastSeenAt: now });
+      await ctx.db.patch(existing._id, {
+        nickname,
+        lastSeenAt: now,
+        ...(tz !== undefined ? { tzOffsetMinutes: tz } : {}),
+      });
       return existing._id;
     }
     return await ctx.db.insert("users", {
@@ -30,6 +45,7 @@ export const login = mutation({
       nickname,
       proactiveEnabled: true,
       proactiveCadenceMinutes: 45,
+      ...(tz !== undefined ? { tzOffsetMinutes: tz } : {}),
       createdAt: now,
       lastSeenAt: now,
     });
@@ -51,13 +67,14 @@ export const getByDevice = query({
  * client can never claim someone else's account. Returns the user's id.
  */
 export const loginWithWorkos = mutation({
-  args: { nickname: v.optional(v.string()) },
+  args: { nickname: v.optional(v.string()), tzOffsetMinutes: v.optional(v.number()) },
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("请先登录");
     const subject = identity.subject;
     await rateLimit(ctx, "logins", `workos:${subject}`);
     const provided = args.nickname?.trim().slice(0, 24);
+    const tz = normalizeTz(args.tzOffsetMinutes);
     const now = Date.now();
     const existing = await ctx.db
       .query("users")
@@ -68,7 +85,7 @@ export const loginWithWorkos = mutation({
         .trim()
         .slice(0, 24) || undefined;
     if (existing) {
-      const patch: { lastSeenAt: number; nickname?: string } = {
+      const patch: { lastSeenAt: number; nickname?: string; tzOffsetMinutes?: number } = {
         lastSeenAt: now,
       };
       if (provided) patch.nickname = provided;
@@ -77,6 +94,7 @@ export const loginWithWorkos = mutation({
       else if (derived && (!existing.nickname || existing.nickname === "朋友")) {
         patch.nickname = derived;
       }
+      if (tz !== undefined) patch.tzOffsetMinutes = tz;
       await ctx.db.patch(existing._id, patch);
       return existing._id;
     }
@@ -86,6 +104,7 @@ export const loginWithWorkos = mutation({
       nickname: provided || derived || "朋友",
       proactiveEnabled: true,
       proactiveCadenceMinutes: 45,
+      ...(tz !== undefined ? { tzOffsetMinutes: tz } : {}),
       createdAt: now,
       lastSeenAt: now,
     });
@@ -100,6 +119,32 @@ export const setNickname = mutation({
     const nickname = args.nickname.trim().slice(0, 24);
     if (!nickname) throw new Error("称呼不能为空");
     await ctx.db.patch(args.userId, { nickname });
+  },
+});
+
+/** Night-time silence: on/off, the local hour window, and the current tz offset. */
+export const setQuietHours = mutation({
+  args: {
+    userId: v.id("users"),
+    enabled: v.boolean(),
+    startHour: v.optional(v.number()),
+    endHour: v.optional(v.number()),
+    tzOffsetMinutes: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    await assertCanAccessUser(ctx, args.userId);
+    const clampHour = (hour: number) => Math.max(0, Math.min(23, Math.round(hour)));
+    const patch: {
+      quietHoursEnabled: boolean;
+      quietStartHour?: number;
+      quietEndHour?: number;
+      tzOffsetMinutes?: number;
+    } = { quietHoursEnabled: args.enabled };
+    if (args.startHour !== undefined) patch.quietStartHour = clampHour(args.startHour);
+    if (args.endHour !== undefined) patch.quietEndHour = clampHour(args.endHour);
+    const tz = normalizeTz(args.tzOffsetMinutes);
+    if (tz !== undefined) patch.tzOffsetMinutes = tz;
+    await ctx.db.patch(args.userId, patch);
   },
 });
 

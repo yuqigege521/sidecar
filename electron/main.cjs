@@ -28,6 +28,8 @@ const path = require("node:path");
 
 const DEV = process.argv.includes("--dev");
 const SMOKE = process.argv.includes("--smoke");
+// Started by the OS login item: stay in the tray, don't pop the window.
+const START_HIDDEN = process.argv.includes("--hidden");
 const APP_URL =
   process.env.SIDECAR_URL ||
   (DEV ? "http://127.0.0.1:5173/" : "https://outgoing-mouse-31.convex.site/");
@@ -100,6 +102,7 @@ function createWindow() {
     icon: ICON_PATH,
     backgroundColor: "#f5f2ec",
     autoHideMenuBar: true,
+    show: !START_HIDDEN,
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
@@ -161,6 +164,22 @@ function createTray() {
       click: () => void shell.openExternal("https://outgoing-mouse-31.convex.site"),
     },
     { type: "separator" },
+    {
+      label: "开机自动启动（住在托盘里）",
+      type: "checkbox",
+      checked: Boolean(app.getLoginItemSettings().openAtLogin),
+      click: (item) => {
+        try {
+          app.setLoginItemSettings({
+            openAtLogin: item.checked,
+            path: process.execPath,
+            args: ["--hidden"],
+          });
+        } catch (error) {
+          console.error("autostart toggle failed:", error);
+        }
+      },
+    },
     {
       label: "退出 Sidecar",
       click: () => {

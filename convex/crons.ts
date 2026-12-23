@@ -11,4 +11,12 @@ crons.interval(
   {},
 );
 
+// Screenshots only live for a day: purge files + rows older than the window.
+crons.interval(
+  "purge old screenshots",
+  { hours: 1 },
+  internal.cleanup.purgeOldSnapshots,
+  { retentionHours: 24 },
+);
+
 export default crons;

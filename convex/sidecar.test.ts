@@ -636,3 +636,138 @@ describe("rate limits", () => {
     ).resolves.toBeNull();
   });
 });
+
+describe("quiet hours, cleanup and clear-my-data", () => {
+  it("login remembers the timezone offset and setQuietHours clamps hours", async () => {
+    const t = makeT();
+    const userId = await t.mutation(api.users.login, {
+      deviceId: "dev-tz",
+      nickname: "阿泽",
+      tzOffsetMinutes: -480,
+    });
+    let user = await t.query(api.users.getByDevice, { deviceId: "dev-tz" });
+    expect(user?.tzOffsetMinutes).toBe(-480);
+
+    await t.mutation(api.users.setQuietHours, {
+      userId,
+      enabled: true,
+      startHour: 30,
+      endHour: -3,
+      tzOffsetMinutes: 9999,
+    });
+    user = await t.query(api.users.getByDevice, { deviceId: "dev-tz" });
+    expect(user?.quietHoursEnabled).toBe(true);
+    expect(user?.quietStartHour).toBe(23);
+    expect(user?.quietEndHour).toBe(0);
+    expect(user?.tzOffsetMinutes).toBe(840);
+
+    await t.mutation(api.users.setQuietHours, { userId, enabled: false });
+    user = await t.query(api.users.getByDevice, { deviceId: "dev-tz" });
+    expect(user?.quietHoursEnabled).toBe(false);
+  });
+
+  it("setQuietHours refuses another account's user", async () => {
+    const t = makeT();
+    const alice = t.withIdentity({ subject: "user_QUIET_A", name: "Alice" });
+    const aliceId = await alice.mutation(api.users.loginWithWorkos, {});
+    await expect(
+      t.mutation(api.users.setQuietHours, { userId: aliceId, enabled: false }),
+    ).rejects.toThrow();
+    await alice.mutation(api.users.setQuietHours, { userId: aliceId, enabled: false });
+    expect((await alice.query(api.users.me, {}))?.quietHoursEnabled).toBe(false);
+  });
+
+  it("purgeOldSnapshots removes only snapshots older than the window", async () => {
+    const t = makeT();
+    const userId = await makeUser(t, "dev-purge", "阿泽");
+    const sessionId = await makeSession(t, userId);
+    const store = (text: string) =>
+      t.run(async (ctx) =>
+        ctx.storage.store(new Blob([text], { type: "image/jpeg" })),
+      );
+    const oldStorage = await store("old");
+    const freshStorage = await store("fresh");
+    const oldId = await t.run(async (ctx) =>
+      ctx.db.insert("snapshots", {
+        sessionId,
+        storageId: oldStorage,
+        takenAt: Date.now() - 48 * 3600_000,
+      }),
+    );
+    const freshId = await t.run(async (ctx) =>
+      ctx.db.insert("snapshots", {
+        sessionId,
+        storageId: freshStorage,
+        takenAt: Date.now() - 60_000,
+      }),
+    );
+    const purged = await t.mutation(internal.cleanup.purgeOldSnapshots, {
+      retentionHours: 24,
+    });
+    expect(purged).toBe(1);
+    expect(await t.run(async (ctx) => ctx.db.get(oldId))).toBeNull();
+    expect(await t.run(async (ctx) => ctx.db.get(freshId))).not.toBeNull();
+    expect(await t.run(async (ctx) => ctx.storage.get(oldStorage))).toBeNull();
+    expect(await t.run(async (ctx) => (await ctx.storage.get(freshStorage)) !== null)).toBe(true);
+  });
+
+  it("clearMyData wipes sessions, remarks, screenshots, memories and topics for that user only", async () => {
+    const t = makeT();
+    const userId = await makeUser(t, "dev-clear", "阿泽");
+    const otherId = await makeUser(t, "dev-clear-other", "小李");
+    const sessionId = await makeSession(t, userId);
+    const otherSession = await makeSession(t, otherId);
+    await t.mutation(internal.sidecar.addUserRemark, { sessionId, text: "我的消息" });
+    await t.mutation(internal.sidecar.addUserRemark, {
+      sessionId: otherSession,
+      text: "别人的消息",
+    });
+    const storageId = await t.run(async (ctx) =>
+      ctx.storage.store(new Blob(["img"], { type: "image/jpeg" })),
+    );
+    await t.run(async (ctx) =>
+      ctx.db.insert("snapshots", { sessionId, storageId, takenAt: Date.now() }),
+    );
+    await t.mutation(internal.sidecar.saveMemories, {
+      userId,
+      items: [{ text: "阿泽的事", kind: "fact" }],
+    });
+    await t.mutation(internal.sidecar.saveMemories, {
+      userId: otherId,
+      items: [{ text: "小李的事", kind: "fact" }],
+    });
+    await t.mutation(internal.sidecar.createTopic, {
+      userId,
+      title: "话题",
+      seed: "种子",
+    });
+
+    const result = await t.mutation(api.sidecar.clearMyData, { userId });
+    expect(result.sessions).toBe(1);
+    expect(result.remarks).toBe(1);
+    expect(result.snapshots).toBe(1);
+    expect(result.memories).toBe(1);
+    expect(result.topics).toBe(1);
+
+    expect(await t.query(api.sidecar.getSession, { sessionId })).toBeNull();
+    expect(await t.query(api.sidecar.listMemories, { userId })).toEqual([]);
+    expect(await t.run(async (ctx) => ctx.storage.get(storageId))).toBeNull();
+    // Other user's data is untouched.
+    expect(await t.query(api.sidecar.getSession, { sessionId: otherSession })).not.toBeNull();
+    expect((await t.query(api.sidecar.listMemories, { userId: otherId })).map((m) => m.text)).toEqual([
+      "小李的事",
+    ]);
+    // The account row survives so the app keeps working.
+    expect(await t.query(api.users.getByDevice, { deviceId: "dev-clear" })).not.toBeNull();
+  });
+
+  it("clearMyData refuses anonymous callers for a WorkOS account", async () => {
+    const t = makeT();
+    const alice = t.withIdentity({ subject: "user_CLEAR_A", name: "Alice" });
+    const aliceId = await alice.mutation(api.users.loginWithWorkos, {});
+    await makeSession(t, aliceId);
+    await expect(t.mutation(api.sidecar.clearMyData, { userId: aliceId })).rejects.toThrow();
+    const res = await alice.mutation(api.sidecar.clearMyData, { userId: aliceId });
+    expect(res.sessions).toBe(1);
+  });
+});

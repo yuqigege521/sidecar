@@ -4,6 +4,7 @@ import { useAuth } from "@workos-inc/authkit-react";
 import { api } from "../convex/_generated/api";
 import type { Doc, Id } from "../convex/_generated/dataModel";
 import { downsampleToInt16 } from "./lib/audio";
+import { splitSentences } from "./lib/speak";
 import { dataUrlToBlob, getDesktopBridge, type DesktopBridge } from "./lib/desktop";
 import {
   AAI_VOICES,
@@ -118,9 +119,96 @@ function stopSpeaking() {
   }
 }
 
+const BASE_TITLE =
+  typeof document !== "undefined" && document.title
+    ? document.title
+    : "Sidecar 旁白 — 看得见你屏幕的语音搭子";
+let unreadCount = 0;
+
+/** Background tab: bump the tab title and (if allowed) show a system notification. */
+function notifyBackground(text: string) {
+  if (typeof document === "undefined" || !document.hidden) return;
+  unreadCount += 1;
+  document.title = `（${unreadCount}）Sidecar 旁白`;
+  try {
+    if (
+      typeof Notification !== "undefined" &&
+      Notification.permission === "granted"
+    ) {
+      new Notification("Sidecar 旁白", {
+        body: text.slice(0, 120),
+        tag: "sidecar",
+      });
+    }
+  } catch {
+    // notifications unavailable
+  }
+}
+
+/** Ask the browser for notification permission (needs a user gesture). */
+function ensureNotifyPermission() {
+  try {
+    if (
+      typeof Notification !== "undefined" &&
+      Notification.permission === "default"
+    ) {
+      void Notification.requestPermission();
+    }
+  } catch {
+    // notifications unavailable
+  }
+}
+
+/** Coming back to the tab clears the unread marker in the title. */
+function clearUnread() {
+  unreadCount = 0;
+  if (typeof document !== "undefined") document.title = BASE_TITLE;
+}
+
+/**
+ * Resolve when an audio clip finishes, errors, or the speech was superseded
+ * (a newer line or a stop bumped `speakSeq`).
+ */
+function waitForAudio(
+  audio: HTMLAudioElement,
+  seq: number,
+): Promise<"ended" | "error" | "stopped"> {
+  return new Promise((resolve) => {
+    let settled = false;
+    let timer: number | undefined;
+    const finish = (result: "ended" | "error" | "stopped") => {
+      if (settled) return;
+      settled = true;
+      if (timer !== undefined) window.clearInterval(timer);
+      resolve(result);
+    };
+    audio.onended = () => {
+      if (currentAudio === audio) currentAudio = null;
+      finish("ended");
+    };
+    audio.onerror = () => {
+      if (currentAudio === audio) currentAudio = null;
+      finish("error");
+    };
+    timer = window.setInterval(() => {
+      if (seq !== speakSeq) {
+        try {
+          audio.pause();
+        } catch {
+          // already stopped
+        }
+        finish("stopped");
+      }
+    }, 150);
+    void audio.play().catch(() => finish("error"));
+  });
+}
+
 /**
  * Speak a line with the selected engine: AssemblyAI Text-to-Speech when an
- * action is available (falls back to the browser voice if it fails).
+ * action is available (falls back to the browser voice if it fails). Longer
+ * replies are split into sentences, all requested up front so the first
+ * sentence plays while the rest are still synthesizing.
  */
 async function speakText(text: string, persona: PersonaId, tts?: TtsSpeak) {
   stopSpeaking();
@@ -131,23 +219,30 @@ async function speakText(text: string, persona: PersonaId, tts?: TtsSpeak) {
   if (getVoicePrefs().engine === "assemblyai" && tts) {
     const voice =
       AAI_VOICES.find((v) => v.id === getVoicePrefs().aaiVoice) ?? AAI_VOICES[0];
+    const sentences = splitSentences(text);
+    if (sentences.length === 0) return;
     try {
-      const result = await tts({
-        text,
-        voiceId: voice.id,
-        language: voice.lang,
-      });
-      if (seq !== speakSeq) return; // superseded by a newer line or a stop
-      if (result.url) {
+      const requests = sentences.map((sentence) =>
+        tts({ text: sentence, voiceId: voice.id, language: voice.lang }),
+      );
+      for (let index = 0; index < sentences.length; index++) {
+        let result: { url: string | null };
+        try {
+          result = await requests[index];
+        } catch (error) {
+          // A failed first sentence means TTS is down: use the browser voice.
+          if (index === 0) throw error;
+          continue;
+        }
+        if (seq !== speakSeq) return; // superseded by a newer line or a stop
+        if (!result.url) continue;
         const audio = new Audio(result.url);
         audio.playbackRate = style.rate;
         currentAudio = audio;
-        audio.onended = () => {
-          if (currentAudio === audio) currentAudio = null;
-        };
-        await audio.play().catch(() => undefined);
-        return;
+        const outcome = await waitForAudio(audio, seq);
+        if (outcome === "stopped") return;
       }
+      return;
     } catch (error) {
       console.warn(
         "AssemblyAI TTS failed, falling back to browser voice:",
@@ -414,6 +509,10 @@ function ScreenPanel({
   const [sharing, setSharing] = useState(false);
   const [cadenceIndex, setCadenceIndex] = useState<number>(1);
   const [capturing, setCapturing] = useState(false);
+  // Privacy switch: stop every capture (button, cadence, desktop hotkey).
+  const [watchingPaused, setWatchingPaused] = useState(false);
+  const pausedRef = useRef(false);
+  pausedRef.current = watchingPaused;
   // Present when running inside the Electron shell (electron/preload.cjs).
   const [desktop] = useState<DesktopBridge | null>(() => getDesktopBridge());
 
@@ -425,7 +524,7 @@ function ScreenPanel({
 
   /** Upload a screenshot blob and ask the agent to look at it. */
   const sendScreenshot = async (getBlob: () => Promise<Blob>) => {
-    if (busyRef.current || !live) return;
+    if (busyRef.current || !live || pausedRef.current) return;
     busyRef.current = true;
     setCapturing(true);
     try {
@@ -484,6 +583,7 @@ function ScreenPanel({
   useEffect(() => {
     if (!desktop || !live) return;
     return desktop.onCapture((dataUrl) => {
+      if (pausedRef.current) return;
       void sendScreenshot(() => dataUrlToBlob(dataUrl));
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -492,13 +592,13 @@ function ScreenPanel({
   const cadenceSeconds = CADENCES[cadenceIndex].seconds;
   useEffect(() => {
     // In the desktop shell capture works without sharing anything first.
-    if (!live || cadenceSeconds === 0) return;
+    if (!live || cadenceSeconds === 0 || watchingPaused) return;
     if (!desktop && !sharing) return;
     const timer = setInterval(() => {
       void captureRef.current();
     }, cadenceSeconds * 1000);
     return () => clearInterval(timer);
-  }, [desktop, sharing, live, cadenceSeconds]);
+  }, [desktop, sharing, live, cadenceSeconds, watchingPaused]);
 
   const startShare = async () => {
     if (!navigator.mediaDevices?.getDisplayMedia) {
@@ -579,10 +679,15 @@ function ScreenPanel({
           autoPlay
           className={`h-full w-full object-contain ${sharing ? "" : "hidden"}`}
         />
-        {sharing && (
+        {sharing && !watchingPaused && (
           <span className="absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-full bg-[#101114]/85 px-2.5 py-1 text-[10px] font-semibold text-white">
             <span className="anim-breathe h-1.5 w-1.5 rounded-full bg-rose-400" />
             共享中
+          </span>
+        )}
+        {watchingPaused && (
+          <span className="absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-full bg-[#101114]/85 px-2.5 py-1 text-[10px] font-semibold text-white">
+            已暂停看屏
           </span>
         )}
         {!sharing && (
@@ -606,7 +711,7 @@ function ScreenPanel({
       <div className="mt-4 flex flex-wrap items-center gap-2">
         <button
           onClick={() => void captureNow()}
-          disabled={!live || capturing}
+          disabled={!live || capturing || watchingPaused}
           className="btn-dark px-4 py-2 text-sm"
         >
           {capturing ? "它正在看…" : "让它看一眼"}
@@ -633,9 +738,22 @@ function ScreenPanel({
             </button>
           ))}
         </div>
+        <button
+          type="button"
+          onClick={() => setWatchingPaused((paused) => !paused)}
+          disabled={!live}
+          aria-pressed={watchingPaused}
+          className={`shrink-0 rounded-full border px-3.5 py-2 text-xs font-medium transition disabled:opacity-40 ${
+            watchingPaused
+              ? "border-[#101114] bg-[#101114] text-white"
+              : "border-[#e3ddd2] bg-white text-[#4b4f57] hover:border-[#101114]"
+          }`}
+        >
+          {watchingPaused ? "继续看屏" : "暂停看屏"}
+        </button>
       </div>
       <p className="mt-3 text-[11px] leading-relaxed text-[#9a958a]">
-        截图只存在你自己的 Convex 部署里，用于这次对话和回看；
+        截图只存在你自己的 Convex 部署里，24 小时后自动删除，也可以随时暂停或清空；
         {desktop
           ? "桌面版抓的是主屏，不会弹选择框。"
           : "共享时浏览器顶部会显示提示。"}
@@ -669,6 +787,7 @@ function TalkPanel({
   const sendText = async (value: string) => {
     const trimmed = value.trim();
     if (!trimmed || sending) return;
+    ensureNotifyPermission();
     setSending(true);
     try {
       await ask({ sessionId, text: trimmed });
@@ -681,6 +800,7 @@ function TalkPanel({
   };
 
   const handleClip = async (blob: Blob) => {
+    ensureNotifyPermission();
     setTranscribing(true);
     try {
       const storageId = await uploadBlob(generateUploadUrl, blob);
@@ -1149,6 +1269,9 @@ function Feed({
       ) {
         void speakText(remark.text, session.persona, ttsSpeak);
       }
+      if (remark.role === "agent" && !remark.text.startsWith("⚠️")) {
+        notifyBackground(remark.text);
+      }
     }
   }, [remarks, session._id, session.persona, live, muted]);
 
@@ -1299,10 +1422,19 @@ function Feed({
 
 /* ---------- memories ---------- */
 
-function MemoriesPanel({ userId }: { userId: Id<"users"> }) {
+function MemoriesPanel({
+  userId,
+  onCleared,
+}: {
+  userId: Id<"users">;
+  onCleared?: () => void;
+}) {
   const memories = useQuery(api.sidecar.listMemories, { userId });
   const deleteMemory = useMutation(api.sidecar.deleteMemory);
+  const clearMyData = useMutation(api.sidecar.clearMyData);
   const [open, setOpen] = useState(false);
+  const [confirmingClear, setConfirmingClear] = useState(false);
+  const [clearing, setClearing] = useState(false);
   const list = memories ?? [];
   const kindLabel = (kind: string) =>
     kind === "event" ? "事件" : kind === "preference" ? "偏好" : "事实";
@@ -1372,6 +1504,47 @@ function MemoriesPanel({ userId }: { userId: Id<"users"> }) {
               </button>
             </div>
           ))}
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[#ece7dd] pt-3">
+            <span className="text-[10px] leading-relaxed text-[#9a958a]">
+              截图 24 小时后自动删除；也可以一键清空所有对话、截图、记忆和话题
+            </span>
+            {confirmingClear ? (
+              <span className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={clearing}
+                  onClick={() => {
+                    setClearing(true);
+                    void clearMyData({ userId })
+                      .then(() => {
+                        setClearing(false);
+                        setConfirmingClear(false);
+                        onCleared?.();
+                      })
+                      .catch(() => setClearing(false));
+                  }}
+                  className="shrink-0 rounded-full bg-rose-600 px-2.5 py-1 text-[11px] font-medium text-white transition hover:bg-rose-700 disabled:opacity-50"
+                >
+                  {clearing ? "正在清空…" : "确定清空"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmingClear(false)}
+                  className="rounded-full border border-[#e3ddd2] bg-white px-2.5 py-1 text-[11px] font-medium text-[#6b6e76]"
+                >
+                  取消
+                </button>
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmingClear(true)}
+                className="shrink-0 rounded-full border border-rose-200 bg-white px-2.5 py-1 text-[11px] font-medium text-rose-600 transition hover:border-rose-400"
+              >
+                清空我的全部数据
+              </button>
+            )}
+          </div>
         </div>
       )}
     </section>
@@ -1416,6 +1589,7 @@ function VoiceChatPanel({
 
   const start = async () => {
     if (status !== "idle") return;
+    ensureNotifyPermission();
     if (!navigator.mediaDevices?.getUserMedia) {
       onToast("这个浏览器拿不到麦克风，换 Chrome / Edge 试试");
       return;
@@ -1786,7 +1960,9 @@ function SessionView({
         </div>
         <div className="flex min-w-0 flex-col gap-5">
           <ScreenPanel sessionId={sessionId} live={live} onToast={onToast} />
-          {session.userId ? <MemoriesPanel userId={session.userId} /> : null}
+          {session.userId ? (
+            <MemoriesPanel userId={session.userId} onCleared={onBack} />
+          ) : null}
         </div>
       </div>
     </div>
@@ -2031,6 +2207,21 @@ function Landing({
   const [persona, setPersona] = useState<PersonaId>("friend");
   const [title, setTitle] = useState("");
   const [starting, setStarting] = useState(false);
+  const [showOnboarding, setShowOnboarding] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("sidecar_onboarded") !== "1";
+    } catch {
+      return false;
+    }
+  });
+  const dismissOnboarding = () => {
+    try {
+      localStorage.setItem("sidecar_onboarded", "1");
+    } catch {
+      // ignore storage failures
+    }
+    setShowOnboarding(false);
+  };
 
   const start = async () => {
     if (starting) return;
@@ -2072,6 +2263,32 @@ function Landing({
           挑一个今天想陪你的人格。可以对着它说话，也可以打字；让它看一眼你的屏幕，它会记住你聊过的事，隔一会儿还会主动回来搭话。
         </p>
       </section>
+
+      {showOnboarding && (
+        <section
+          className="anim-rise card mx-auto mt-8 max-w-2xl p-4 text-left sm:p-5"
+          aria-label="新手引导"
+          style={{ animationDelay: "60ms" }}
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="text-sm font-bold text-[#101114]">三步开始</p>
+              <ol className="mt-2 flex flex-col gap-1.5 text-[13px] leading-relaxed text-[#4b4f57]">
+                <li>① 挑一个下面的人格，点「开始聊天 →」</li>
+                <li>② 在聊天页点「开始语音对话」，或者按住说话、直接打字</li>
+                <li>③ 点「选择屏幕」让它看一眼你在干什么（截图 24 小时后自动删除）</li>
+              </ol>
+            </div>
+            <button
+              type="button"
+              onClick={dismissOnboarding}
+              className="btn-line shrink-0 px-3 py-1.5 text-xs"
+            >
+              知道了
+            </button>
+          </div>
+        </section>
+      )}
 
       <section
         className="anim-rise mt-12 flex flex-col items-center"
@@ -2295,6 +2512,160 @@ function GateHero({ children }: { children: React.ReactNode }) {
   );
 }
 
+const CADENCE_OPTIONS = [
+  { label: "偶尔", minutes: 90 },
+  { label: "常聊", minutes: 45 },
+  { label: "话痨", minutes: 20 },
+] as const;
+
+/**
+ * Header pill that opens the proactive settings: on/off, how often the friend
+ * comes back when you're quiet, and the night-time quiet window.
+ */
+function ProactiveMenu({
+  user,
+  onToast,
+}: {
+  user: Doc<"users">;
+  onToast: (message: string) => void;
+}) {
+  const setProactive = useMutation(api.users.setProactive);
+  const setQuietHours = useMutation(api.users.setQuietHours);
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const enabled = user.proactiveEnabled !== false;
+  const cadence = user.proactiveCadenceMinutes ?? 45;
+  const quietOn = user.quietHoursEnabled !== false;
+  const quietStart = user.quietStartHour ?? 23;
+  const quietEnd = user.quietEndHour ?? 8;
+  const pad = (hour: number) => String(hour).padStart(2, "0");
+
+  const run = async (fn: () => Promise<unknown>, message: string) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await fn();
+      onToast(message);
+    } catch (error) {
+      onToast(`设置失败：${errorMessage(error)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="relative hidden sm:block">
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        aria-label="主动搭话设置"
+        className={`shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+          enabled
+            ? "border-violet-300 bg-violet-50 text-violet-700"
+            : "border-[#e3ddd2] bg-white text-[#8a867c]"
+        }`}
+      >
+        {enabled ? "主动搭话 · 开" : "主动搭话 · 关"}
+      </button>
+      {open && (
+        <div className="anim-fade absolute right-0 top-[calc(100%+8px)] z-30 w-[min(20rem,calc(100vw-2.5rem))] rounded-2xl border border-[#e3ddd2] bg-white p-3.5 text-left shadow-[0_24px_50px_-20px_rgba(16,17,20,.35)]">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-[11px] font-semibold text-[#101114]">主动搭话</p>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                void run(
+                  () => setProactive({ userId: user._id, enabled: !enabled }),
+                  !enabled
+                    ? "已打开主动搭话：你不说话时它也会来找你"
+                    : "已关闭主动搭话：它不会再主动开口",
+                )
+              }
+              aria-pressed={enabled}
+              className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
+                enabled
+                  ? "bg-[#101114] text-white"
+                  : "border border-[#e3ddd2] bg-white text-[#6b6e76]"
+              }`}
+            >
+              {enabled ? "开着" : "关着"}
+            </button>
+          </div>
+          <p className="mt-3 text-[11px] font-semibold text-[#101114]">
+            多久来找你一次
+            <span className="ml-1 font-normal text-[#9a958a]">你不说话的时候</span>
+          </p>
+          <div className="mt-1.5 flex gap-1.5">
+            {CADENCE_OPTIONS.map((option) => (
+              <button
+                key={option.minutes}
+                type="button"
+                disabled={busy}
+                onClick={() =>
+                  void run(
+                    () =>
+                      setProactive({
+                        userId: user._id,
+                        enabled,
+                        cadenceMinutes: option.minutes,
+                      }),
+                    `主动搭话频率已设为「${option.label}」`,
+                  )
+                }
+                aria-pressed={cadence === option.minutes}
+                className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
+                  cadence === option.minutes
+                    ? "bg-[#101114] text-white"
+                    : "border border-[#e3ddd2] bg-white text-[#6b6e76] hover:text-[#101114]"
+                }`}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+          <div className="mt-3 flex items-center justify-between gap-2">
+            <div>
+              <p className="text-[11px] font-semibold text-[#101114]">安静时段</p>
+              <p className="mt-0.5 text-[10px] text-[#9a958a]">
+                本地时间 {pad(quietStart)}:00–{pad(quietEnd)}:00 不主动开口
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                void run(
+                  () =>
+                    setQuietHours({
+                      userId: user._id,
+                      enabled: !quietOn,
+                      startHour: quietStart,
+                      endHour: quietEnd,
+                      tzOffsetMinutes: new Date().getTimezoneOffset(),
+                    }),
+                  !quietOn
+                    ? `已打开安静时段：${pad(quietStart)}:00–${pad(quietEnd)}:00 不主动开口`
+                    : "已关闭安静时段：它什么时候都可能开口",
+                )
+              }
+              aria-pressed={quietOn}
+              className={`shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                quietOn
+                  ? "border-[#101114] bg-[#101114] text-white"
+                  : "border-[#e3ddd2] bg-white text-[#8a867c]"
+              }`}
+            >
+              {quietOn ? "已开启" : "已关闭"}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** Page chrome shared by both sign-in modes. */
 function AppShell({
   user,
@@ -2310,10 +2681,7 @@ function AppShell({
   const [selectedId, setSelectedId] = useState<Id<"sessions"> | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const userId = user?._id ?? null;
-  const setProactive = useMutation(api.users.setProactive);
   const setNickname = useMutation(api.users.setNickname);
-  const [togglingProactive, setTogglingProactive] = useState(false);
-  const proactiveOn = user ? user.proactiveEnabled !== false : false;
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState("");
   const [savingName, setSavingName] = useState(false);
@@ -2334,30 +2702,21 @@ function AppShell({
     }
   };
 
-  // Let the user silence (or re-enable) the friend's unprompted check-ins.
-  const toggleProactive = async () => {
-    if (!user || togglingProactive) return;
-    setTogglingProactive(true);
-    try {
-      await setProactive({ userId: user._id, enabled: !proactiveOn });
-      setToast(
-        !proactiveOn
-          ? "已打开主动搭话：你不说话时它也会来找你"
-          : "已关闭主动搭话：它不会再主动开口",
-      );
-    } catch (error) {
-      setToast(`设置失败：${errorMessage(error)}`);
-    } finally {
-      setTogglingProactive(false);
-    }
-  };
-
   // Switching accounts (or signing out) must not leave the previous user's
   // conversation on screen.
   useEffect(() => {
     setSelectedId(null);
     setEditingName(false);
   }, [userId]);
+
+  // Coming back to the tab clears the unread marker in the title.
+  useEffect(() => {
+    const onVisibility = () => {
+      if (!document.hidden) clearUnread();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, []);
 
   useEffect(() => {
     if (!toast) return;
@@ -2379,20 +2738,7 @@ function AppShell({
           </span>
           {user ? (
             <div className="ml-auto flex items-center gap-2.5">
-              <button
-                type="button"
-                onClick={() => void toggleProactive()}
-                disabled={togglingProactive}
-                aria-pressed={proactiveOn}
-                title="它会在你不说话的时候主动来找你搭话；点一下可以关掉"
-                className={`hidden shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-medium transition sm:inline-flex ${
-                  proactiveOn
-                    ? "border-violet-300 bg-violet-50 text-violet-700"
-                    : "border-[#e3ddd2] bg-white text-[#8a867c]"
-                }`}
-              >
-                {proactiveOn ? "主动搭话 · 开" : "主动搭话 · 关"}
-              </button>
+              <ProactiveMenu user={user} onToast={setToast} />
               {editingName ? (
                 <form
                   className="flex items-center gap-1.5"
@@ -2517,6 +2863,7 @@ function DeviceRoot() {
             await login({
               deviceId,
               nickname: nickname.trim() || "朋友",
+              tzOffsetMinutes: new Date().getTimezoneOffset(),
             });
           } catch (err) {
             setError(`进入失败：${errorMessage(err)}`);
@@ -2575,7 +2922,10 @@ function WorkosRoot() {
     let timer: number | undefined;
     const run = async () => {
       try {
-        await loginWithWorkos(suggestedName ? { nickname: suggestedName } : {});
+        await loginWithWorkos({
+          ...(suggestedName ? { nickname: suggestedName } : {}),
+          tzOffsetMinutes: new Date().getTimezoneOffset(),
+        });
       } catch (error) {
         if (cancelled) return;
         retries += 1;
@@ -2599,7 +2949,10 @@ function WorkosRoot() {
   useEffect(() => {
     if (!needsName || nameSyncingRef.current) return;
     nameSyncingRef.current = true;
-    void loginWithWorkos({ nickname: suggestedName })
+    void loginWithWorkos({
+      nickname: suggestedName,
+      tzOffsetMinutes: new Date().getTimezoneOffset(),
+    })
       .catch(() => undefined)
       .finally(() => {
         nameSyncingRef.current = false;
@@ -2647,6 +3000,20 @@ function WorkosRoot() {
         <p className="text-[11px] text-[#9a958a]">
           用邮箱验证码或 Google / GitHub 等账号登录；还没有账号会直接注册。登录后你的记忆跟着账号走，换设备也在。
         </p>
+        <button
+          type="button"
+          onClick={() => {
+            try {
+              localStorage.setItem("sidecar_trial", "1");
+            } catch {
+              // ignore storage failures
+            }
+            window.location.reload();
+          }}
+          className="text-[11px] text-[#6b6e76] underline decoration-[#c9c2b5] underline-offset-2 transition hover:text-[#101114]"
+        >
+          先不登录，试用一下（数据只留在这台设备）
+        </button>
       </div>
     </GateHero>
   );
@@ -2664,5 +3031,13 @@ function WorkosRoot() {
 }
 
 export default function App() {
-  return WORKOS_ENABLED ? <WorkosRoot /> : <DeviceRoot />;
+  // “先试用” skips the WorkOS gate and uses the device-local sign-in.
+  const [trial] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("sidecar_trial") === "1";
+    } catch {
+      return false;
+    }
+  });
+  return WORKOS_ENABLED && !trial ? <WorkosRoot /> : <DeviceRoot />;
 }

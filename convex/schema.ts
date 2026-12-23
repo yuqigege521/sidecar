@@ -32,6 +32,12 @@ export default defineSchema({
     proactiveEnabled: v.optional(v.boolean()),
     proactiveCadenceMinutes: v.optional(v.number()),
     lastProactiveAt: v.optional(v.number()),
+    // Night-time silence: no unprompted messages inside this local window.
+    quietHoursEnabled: v.optional(v.boolean()),
+    quietStartHour: v.optional(v.number()),
+    quietEndHour: v.optional(v.number()),
+    // Browser `new Date().getTimezoneOffset()` (minutes to add to local → UTC).
+    tzOffsetMinutes: v.optional(v.number()),
     createdAt: v.number(),
     lastSeenAt: v.number(),
   })
@@ -58,7 +64,9 @@ export default defineSchema({
     note: v.optional(v.string()),
     // What the model said the user was doing on screen (“在玩《英雄联盟》”).
     activity: v.optional(v.string()),
-  }).index("by_session", ["sessionId", "takenAt"]),
+  })
+    .index("by_session", ["sessionId", "takenAt"])
+    .index("by_takenAt", ["takenAt"]),
 
   remarks: defineTable({
     sessionId: v.id("sessions"),

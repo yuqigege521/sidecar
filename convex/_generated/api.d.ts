@@ -10,12 +10,14 @@
 
 import type * as ai from "../ai.js";
 import type * as authz from "../authz.js";
+import type * as cleanup from "../cleanup.js";
 import type * as crons from "../crons.js";
 import type * as http from "../http.js";
 import type * as llm from "../llm.js";
 import type * as memoryText from "../memoryText.js";
 import type * as parse from "../parse.js";
 import type * as proactive from "../proactive.js";
+import type * as quiet from "../quiet.js";
 import type * as rates from "../rates.js";
 import type * as sidecar from "../sidecar.js";
 import type * as site from "../site.js";
@@ -35,12 +37,14 @@ import type {
 declare const fullApi: ApiFromModules<{
   ai: typeof ai;
   authz: typeof authz;
+  cleanup: typeof cleanup;
   crons: typeof crons;
   http: typeof http;
   llm: typeof llm;
   memoryText: typeof memoryText;
   parse: typeof parse;
   proactive: typeof proactive;
+  quiet: typeof quiet;
   rates: typeof rates;
   sidecar: typeof sidecar;
   site: typeof site;

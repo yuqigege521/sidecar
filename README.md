@@ -18,14 +18,15 @@ Built for **Build Break** (https://buildbreak.sh) with **Convex**, **AssemblyAI*
 
 ## What it does
 
-- **🎙 语音对话** — press “开始语音对话” and just talk. Your mic is streamed (16 kHz PCM) to AssemblyAI’s real-time streaming WebSocket through a short-lived token minted on the server. Every finished sentence goes to the agent, which replies out loud — by default through **AssemblyAI Text-to-Speech** (`convex/tts.ts`, cached in Convex file storage), with the browser’s speech synthesis as a fallback. The voice pill in the chat header lets you pick the engine, a voice (8 AssemblyAI voices incl. Mandarin Hongbin and Cantonese Hei-tung, or any browser voice) and a delivery style (自然 / 低沉 / 清亮 / 连珠炮). Start talking while it speaks and it stops (barge-in).
-- **🖥 屏幕感知** — share a screen (or one window / tab) with the browser picker. The client grabs the first frame immediately, then keeps capturing every 5 s or 15 s depending on the cadence you pick (or stays silent). “让它看一眼” grabs one on demand. Each capture is stored in Convex file storage and commented on by the vision model; the latest screenshots also travel with your next chat messages.
+- **🎙 语音对话** — press “开始语音对话” and just talk. Your mic is streamed (16 kHz PCM) to AssemblyAI’s real-time streaming WebSocket through a short-lived token minted on the server. Every finished sentence goes to the agent, which replies out loud — by default through **AssemblyAI Text-to-Speech** (`convex/tts.ts`, cached in Convex file storage), with the browser’s speech synthesis as a fallback. The voice pill in the chat header lets you pick the engine, a voice (8 AssemblyAI voices incl. Mandarin Hongbin and Cantonese Hei-tung, or any browser voice) and a delivery style (自然 / 低沉 / 清亮 / 连珠炮). Start talking while it speaks and it stops (barge-in). Longer replies are split into sentences; every sentence is synthesized in parallel and played in order, so the first sentence starts while the rest are still being made.
+- **🖥 屏幕感知** — share a screen (or one window / tab) with the browser picker. The client grabs the first frame immediately, then keeps capturing every 5 s or 15 s depending on the cadence you pick (or stays silent). “让它看一眼” grabs one on demand. Each capture is stored in Convex file storage and commented on by the vision model; the latest screenshots also travel with your next chat messages. Screenshots are deleted automatically 24 hours after they are taken (hourly cron, `convex/cleanup.ts`); “暂停看屏” stops every capture instantly (button, cadence and desktop hotkey).
 - **🎮 看得出你在干什么** — every screen remark also carries a short `activity` label (“在玩《英雄联盟》”/“在写代码”) that is stored on the snapshot. The feed shows it (“它看出你在：…”), the next chat reply knows what you were just doing, and proactive openers (“让它找个话题” / cron) use it to talk about the game and pick up the recent thread instead of repeating it.
-- **🧠 长期记忆** — after every exchange the model extracts facts, preferences and events about you. They are saved to a Convex `memories` table (shown in the “它记得的你” panel, deletable one by one) and to Supermemory (namespace = your user). Before each reply the always-on profile plus local memories are injected, and Supermemory is also asked to semantically search the user's older memories for the current message (and again with the web search query when the model decides to search), with duplicates dropped.
+- **🧠 长期记忆** — after every exchange the model extracts facts, preferences and events about you. They are saved to a Convex `memories` table (shown in the “它记得的你” panel, deletable one by one, and the panel has a two-step “清空我的全部数据” button that wipes sessions, screenshots, remarks, memories and topics) and to Supermemory (namespace = your user). Before each reply the always-on profile plus local memories are injected, and Supermemory is also asked to semantically search the user's older memories for the current message (and again with the web search query when the model decides to search), with duplicates dropped.
 - **🌐 联网搜索** — when a reply needs fresh information the model asks for a web search, Firecrawl searches, and the answer is rewritten from the results (marked `#联网`).
-- **✨ 主动搭话** — if you mention something that resolves later (“驾照考试在下个月”), it schedules a follow-up and comes back to ask how it went. A 30-minute cron looks for something to bring up for users with proactive check-ins on, using memories, the latest screen activity and the recent chat lines + optional web search. There is also a manual “让它找个话题” button, and a “主动搭话 · 开/关” pill in the header to switch check-ins off.
+- **✨ 主动搭话** — if you mention something that resolves later (“驾照考试在下个月”), it schedules a follow-up and comes back to ask how it went. A 30-minute cron looks for something to bring up for users with proactive check-ins on, using memories, the latest screen activity and the recent chat lines + optional web search. The header pill opens the proactive settings: on/off, cadence (偶尔 90 分钟 / 常聊 45 分钟 / 话痨 20 分钟) and **安静时段** (quiet hours, default 23:00–08:00 local — the cron skips those hours, and a scheduled follow-up that would land at night is re-scheduled for the morning). The manual “让它找个话题” button ignores quiet hours.
 - **人格** — 老友 (default, anything-goes companion), 损友 (roast), 解说员 (commentator) and 教练 (coach).
 - **收尾记分卡** — ending a session generates a recap with highlights and one piece of advice.
+- **通知与未读** — when a reply lands while the tab is in the background, the tab title shows the unread count (“（1）Sidecar 旁白”) and, if the browser allows notifications, a system notification appears; switching back to the tab clears it. Returning users get a dismissible “三步开始” card on the home page. The sign-in gate also has a “先不登录，试用一下” link that uses the device-local sign-in.
 - **主页演示** — the home page (and the sign-in gate) shows a scripted evening: a game on screen, the friend noticing it, a proactive check-in about an exam it remembered, and a web-backed answer. It is built from the same bubbles and chips as the real feed, replays in order when it scrolls into view, and has a “再看一遍” button (`src/App.tsx` DemoShowcase).
 
 ## Stack
@@ -61,13 +62,15 @@ convex/
   supermemory.ts     Supermemory profile / remember / search / forget actions
   memoryText.ts      pure helpers merging memory + semantic hits (unit tested)
   proactive.ts       topic generation, follow-up delivery, cron tick
-  crons.ts           proactive check-ins every 30 minutes
+  crons.ts           proactive check-ins every 30 minutes + hourly screenshot purge
+  cleanup.ts         delete screenshots older than the retention window (24 h)
+  quiet.ts           quiet-hours pure helpers (local time, window, ms until end)
   voice.ts           AssemblyAI streaming token + one-shot transcription
   tts.ts             AssemblyAI text-to-speech action (voice/language, wav, cached)
   ttsStore.ts        ttsClips cache table helpers
   parse.ts           tolerant parsing of model JSON output (unit tested)
   auth.config.ts     WorkOS AuthKit JWT validation
-  users.ts           sign-in (WorkOS identity or device nickname), proactive settings
+  users.ts           sign-in (WorkOS identity or device nickname), proactive / quiet-hour settings
   http.ts, site.ts   serve the built frontend from *.convex.site (incl. /callback)
   convex.config.ts   agent + rate-limiter components + declared env vars
   rates.ts           named rate limits (per caller + global budgets) and helpers
@@ -76,6 +79,7 @@ src/
   main.tsx           ConvexProviderWithAuthKit + AuthKitProvider when WorkOS is on
   index.css          design system
   lib/voice.ts       voice style/engine prefs + AssemblyAI voice catalog (unit tested)
+  lib/speak.ts       sentence splitting for spoken replies (unit tested)
   lib/audio.ts       mic audio downsampling to 16 kHz PCM (unit tested)
   lib/desktop.ts     Electron preload bridge types/helpers
 electron/
@@ -119,7 +123,7 @@ A user created through WorkOS owns their data: `convex/authz.ts` only lets that 
 | `ask` + `llmGlobal` | chat turns (`sidecar.ask`) | 6 burst, 20 / min per user; 30 / 90 per min globally |
 | `look` + `llmGlobal` | screenshot remarks (`sidecar.look`) | 6 burst, 15 / min per user |
 | `suggest` + `llmGlobal` | “让它找个话题” (`proactive.suggestNow`) | 2 burst, 6 / min per user |
-| `tts` + `ttsGlobal` | uncached spoken lines (`tts.speak`) | 10 burst, 40 / min per caller |
+| `tts` + `ttsGlobal` | uncached spoken lines (`tts.speak`) | 20 burst, 90 / min per caller |
 | `voiceToken`, `transcribe` + `assemblyGlobal` | realtime voice token, push-to-talk transcription | 4 burst each; 20 / 60 per min globally |
 | `uploads` + `uploadsGlobal` | upload URLs (`sidecar.generateUploadUrl`) | 20 burst, 60 / min per caller |
 | `logins` | device sign-in and WorkOS account claim | 5 burst, 10 / min per device / account |
@@ -172,10 +176,10 @@ npm test             # vitest run: convex (convex-test) + frontend (jsdom)
 npm run electron         # loads the live convex.site app
 npm run electron:dev     # loads http://127.0.0.1:5173 (run `npx vite` first)
 npm run electron:smoke   # load + capture one frame + exit
-npm run electron:dist    # build a portable Windows exe into release/
+npm run electron:dist    # build a portable Windows exe into release/   # (win-unpacked/ + portable exe; electron-builder compresses with 7za -mx=9, takes several minutes)
 ```
 
-- Tray icon: show/hide, “让它看一眼屏幕”, open web version, quit; closing the window keeps it in the tray.
+- Tray icon: show/hide, “让它看一眼屏幕”, open web version, **开机自动启动** (login item, starts with `--hidden` straight into the tray), quit; closing the window keeps it in the tray.
 - Global hotkeys: `Ctrl+Shift+Space` captures the primary screen (via `desktopCapturer`, no browser picker) and sends it to the agent; `Ctrl+Shift+M` toggles the window.
 - In Electron the ScreenPanel detects `window.sidecarDesktop` and shows a 桌面模式 badge; the auto cadence works without sharing first.
 

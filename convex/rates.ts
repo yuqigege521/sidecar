@@ -15,7 +15,7 @@ export const rateLimiter = new RateLimiter(components.rateLimiter, {
   // "让它找个话题" (LLM + web search).
   suggest: { kind: "token bucket", rate: 6, period: MINUTE, capacity: 2 },
   // Spoken replies (AssemblyAI TTS) — only uncached lines count.
-  tts: { kind: "token bucket", rate: 40, period: MINUTE, capacity: 10 },
+  tts: { kind: "token bucket", rate: 90, period: MINUTE, capacity: 20 },
   // Realtime voice: streaming token mints and one-shot transcriptions.
   voiceToken: { kind: "token bucket", rate: 15, period: MINUTE, capacity: 4 },
   transcribe: { kind: "token bucket", rate: 15, period: MINUTE, capacity: 4 },
@@ -28,7 +28,7 @@ export const rateLimiter = new RateLimiter(components.rateLimiter, {
 
   // Global budgets (all callers together) to bound third-party spend.
   llmGlobal: { kind: "token bucket", rate: 90, period: MINUTE, capacity: 30 },
-  ttsGlobal: { kind: "token bucket", rate: 120, period: MINUTE, capacity: 40 },
+  ttsGlobal: { kind: "token bucket", rate: 240, period: MINUTE, capacity: 60 },
   assemblyGlobal: {
     kind: "token bucket",
     rate: 60,
