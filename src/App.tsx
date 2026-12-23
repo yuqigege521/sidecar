@@ -2468,7 +2468,22 @@ function Landing({
   onToast: (message: string) => void;
 }) {
   const ensureSession = useMutation(api.sidecar.ensureSession);
+  const deleteSession = useMutation(api.sidecar.deleteSession);
   const sessions = useQuery(api.sidecar.listSessions, { userId: user._id });
+  const [confirmDeleteId, setConfirmDeleteId] = useState<Id<"sessions"> | null>(null);
+  const [deletingId, setDeletingId] = useState<Id<"sessions"> | null>(null);
+  const removeSession = async (sessionId: Id<"sessions">) => {
+    setDeletingId(sessionId);
+    try {
+      await deleteSession({ sessionId });
+      setConfirmDeleteId(null);
+      onToast("这场对话已删除：消息、截图和记录都清掉了");
+    } catch (error) {
+      onToast(`删除失败：${errorMessage(error)}`);
+    } finally {
+      setDeletingId(null);
+    }
+  };
   // While you're on the home page the friend may still speak (proactive
   // check-ins land in the live conversation): surface its newest line here.
   const liveSession = (sessions ?? []).find(
@@ -2717,23 +2732,29 @@ function Landing({
           )}
           {(sessions ?? []).map((session) => {
             const meta = PERSONA_BY_ID[session.persona];
+            const confirming = confirmDeleteId === session._id;
             return (
-              <button
+              <div
                 key={session._id}
-                onClick={() => onCreated(session._id)}
-                className="card lift flex items-center gap-3.5 px-4 py-3 text-left"
+                className="card lift flex items-center gap-3.5 px-4 py-3"
               >
-                <Orb size={26} pal={PERSONA_PAL[session.persona]} />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-semibold text-[#101114]">
-                    {session.title}
+                <button
+                  type="button"
+                  onClick={() => onCreated(session._id)}
+                  className="flex min-w-0 flex-1 items-center gap-3.5 text-left"
+                >
+                  <Orb size={26} pal={PERSONA_PAL[session.persona]} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-semibold text-[#101114]">
+                      {session.title}
+                    </span>
+                    <span className="block text-[11px] text-[#8a867c]">
+                      {new Date(session.startedAt).toLocaleString()} · {meta.label}
+                    </span>
                   </span>
-                  <span className="block text-[11px] text-[#8a867c]">
-                    {new Date(session.startedAt).toLocaleString()} · {meta.label}
-                  </span>
-                </span>
+                </button>
                 <span
-                  className={`rounded-full px-2.5 py-0.5 text-[11px] ${
+                  className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] ${
                     session.status === "live"
                       ? "bg-emerald-50 text-emerald-700"
                       : "bg-[#f1ede5] text-[#8a867c]"
@@ -2741,10 +2762,39 @@ function Landing({
                 >
                   {session.status === "live" ? "进行中" : "已结束"}
                 </span>
+                {confirming ? (
+                  <span className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={deletingId === session._id}
+                      onClick={() => void removeSession(session._id)}
+                      className="rounded-full bg-rose-600 px-2.5 py-1 text-[11px] font-medium text-white transition hover:bg-rose-700 disabled:opacity-50"
+                    >
+                      {deletingId === session._id ? "…" : "确认删"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteId(null)}
+                      className="rounded-full border border-[#e3ddd2] bg-white px-2.5 py-1 text-[11px] font-medium text-[#6b6e76]"
+                    >
+                      取消
+                    </button>
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeleteId(session._id)}
+                    title="删掉这场对话（消息、截图、记录都会清掉）"
+                    aria-label="删掉这场对话"
+                    className="shrink-0 rounded-full px-1.5 text-[11px] text-[#b3ac9e] transition hover:text-rose-600"
+                  >
+                    删
+                  </button>
+                )}
                 <span className="text-[#b3ac9e]" aria-hidden="true">
                   →
                 </span>
-              </button>
+              </div>
             );
           })}
         </div>

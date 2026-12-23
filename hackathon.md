@@ -13,7 +13,7 @@
 - **Auth:** WorkOS
 - **AI models:** gpt-4o-mini (code default in `convex/llm.ts`; the deployment picks the real model through `OPENAI_MODEL`)
 - **Started:** 2026-12-22T21:10:58Z
-- **Last updated:** 2026-12-23T14:25:00Z
+- **Last updated:** 2026-12-23T14:35:00Z
 
 ## Partner evidence
 
@@ -108,3 +108,6 @@ Two more functional gaps closed: (1) **edit a memory in place** — the “它�
 
 ### 2026-12-23
 Desktop refinements: the pointer overlay ring now takes the persona's colour (`PERSONA_RING` in `src/App.tsx` passes a `color` through `window.sidecarDesktop.point` → `sidecar:point` → `showPoint`; `overlay.html` uses a `--ring-color` var with `color-mix` shadows), and the tray tooltip shows the unread count (“Sidecar 旁白 — N 条未读”) via a new `setUnread` bridge → `sidecar:unread` IPC → `setTrayUnread` in `main.cjs` (bumped by `notifyBackground`, cleared by `clearUnread`). Frontend rebuilt and published; `--smoke-point` still draws 25,600 pixels on 1920×1080 (`electron/main.cjs`, `electron/preload.cjs`, `electron/overlay.html`, `src/lib/desktop.ts`, `src/App.tsx`, `README.md`).
+
+### 2026-12-23
+Delete a single conversation from the UI: `sidecar.deleteSession` existed but nothing in the interface called it (only “清空我的全部数据” wiped things). Each row in “最近的对话” now has a two-step “删 → 确认删 / 取消” control that removes that session (remarks, screenshots + stored files, the agent thread, the session row) and toasts what was cleaned; the row itself was restructured from a single button to a button + status chip + delete so the two actions don't nest. Frontend rebuilt and published (`src/App.tsx`, `README.md`).
