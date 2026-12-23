@@ -13,7 +13,7 @@
 - **Auth:** WorkOS
 - **AI models:** gpt-4o-mini (code default in `convex/llm.ts`; the deployment picks the real model through `OPENAI_MODEL`)
 - **Started:** 2026-12-22T21:10:58Z
-- **Last updated:** 2026-12-23T13:50:00Z
+- **Last updated:** 2026-12-23T14:00:00Z
 
 ## Partner evidence
 
@@ -99,3 +99,6 @@ One-click voice entry: the landing page's primary action is now “语音开聊�
 
 ### 2026-12-23
 Voice-loop safety: with hands-free voice the microphone stays open while the agent speaks through the speakers, so it could transcribe its own voice and reply to itself. Added a self-echo filter (`src/lib/echo.ts`: `normalizeSpeech` strips punctuation/space/case, `looksLikeEcho` matches containment or ≥80% character overlap; 6 tests) and wired it into the live voice panel: `speakText` / `stopSpeaking` record the last spoken line + timestamp, and a finalized AssemblyAI turn arriving within 4 s that looks like that line is ignored (caption says “（听到的是我自己的声音，已忽略）”, not counted, not sent). 109 tests pass, frontend rebuilt and published (`src/lib/echo.ts`, `src/lib/echo.test.ts`, `src/App.tsx`, `README.md`).
+
+### 2026-12-23
+Quiet hours were switchable but stuck at 23:00–08:00; the proactive menu now shows two hour selectors (从 22:00 到 07:00 style) when quiet hours are on, saving start/end through `users.setQuietHours` (clamped server-side, timezone offset sent with each change), and the summary text reflects the chosen window. Frontend rebuilt and published (`src/App.tsx`, `README.md`).

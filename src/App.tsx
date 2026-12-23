@@ -2833,7 +2833,7 @@ function ProactiveMenu({
             <div>
               <p className="text-[11px] font-semibold text-[#101114]">安静时段</p>
               <p className="mt-0.5 text-[10px] text-[#9a958a]">
-                本地时间 {pad(quietStart)}:00–{pad(quietEnd)}:00 不主动开口
+                这段时间不主动开口（本地时间）
               </p>
             </div>
             <button
@@ -2864,6 +2864,62 @@ function ProactiveMenu({
               {quietOn ? "已开启" : "已关闭"}
             </button>
           </div>
+          {quietOn && (
+            <div className="mt-2 flex items-center gap-1.5 text-[11px] text-[#4b4f57]">
+              <span>从</span>
+              <select
+                value={quietStart}
+                disabled={busy}
+                aria-label="安静时段开始小时"
+                onChange={(event) =>
+                  void run(
+                    () =>
+                      setQuietHours({
+                        userId: user._id,
+                        enabled: true,
+                        startHour: Number(event.target.value),
+                        endHour: quietEnd,
+                        tzOffsetMinutes: new Date().getTimezoneOffset(),
+                      }),
+                    `安静时段改为 ${pad(Number(event.target.value))}:00–${pad(quietEnd)}:00`,
+                  )
+                }
+                className="rounded-lg border border-[#ddd6ca] bg-white px-1.5 py-0.5 text-[11px] text-[#101114] focus:border-[#101114] focus:outline-none"
+              >
+                {Array.from({ length: 24 }, (_, hour) => hour).map((hour) => (
+                  <option key={hour} value={hour}>
+                    {pad(hour)}:00
+                  </option>
+                ))}
+              </select>
+              <span>到</span>
+              <select
+                value={quietEnd}
+                disabled={busy}
+                aria-label="安静时段结束小时"
+                onChange={(event) =>
+                  void run(
+                    () =>
+                      setQuietHours({
+                        userId: user._id,
+                        enabled: true,
+                        startHour: quietStart,
+                        endHour: Number(event.target.value),
+                        tzOffsetMinutes: new Date().getTimezoneOffset(),
+                      }),
+                    `安静时段改为 ${pad(quietStart)}:00–${pad(Number(event.target.value))}:00`,
+                  )
+                }
+                className="rounded-lg border border-[#ddd6ca] bg-white px-1.5 py-0.5 text-[11px] text-[#101114] focus:border-[#101114] focus:outline-none"
+              >
+                {Array.from({ length: 24 }, (_, hour) => hour).map((hour) => (
+                  <option key={hour} value={hour}>
+                    {pad(hour)}:00
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
       )}
     </div>
