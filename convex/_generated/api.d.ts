@@ -15,6 +15,7 @@ import type * as http from "../http.js";
 import type * as llm from "../llm.js";
 import type * as parse from "../parse.js";
 import type * as proactive from "../proactive.js";
+import type * as rates from "../rates.js";
 import type * as sidecar from "../sidecar.js";
 import type * as site from "../site.js";
 import type * as supermemory from "../supermemory.js";
@@ -38,6 +39,7 @@ declare const fullApi: ApiFromModules<{
   llm: typeof llm;
   parse: typeof parse;
   proactive: typeof proactive;
+  rates: typeof rates;
   sidecar: typeof sidecar;
   site: typeof site;
   supermemory: typeof supermemory;
@@ -76,4 +78,5 @@ export declare const internal: FilterApi<
 
 export declare const components: {
   agent: import("@convex-dev/agent/_generated/component.js").ComponentApi<"agent">;
+  rateLimiter: import("@convex-dev/rate-limiter/_generated/component.js").ComponentApi<"rateLimiter">;
 };

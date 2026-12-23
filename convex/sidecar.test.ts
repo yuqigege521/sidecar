@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 import { convexTest } from "convex-test";
+import rateLimiterTest from "@convex-dev/rate-limiter/test";
 import { describe, expect, it } from "vitest";
 import { api, internal } from "./_generated/api";
 import schema from "./schema";
@@ -22,6 +23,13 @@ const modules = import.meta.glob([
   "!./auth.config.ts",
 ]);
 
+// The rate limiter is a Convex component; every test needs it registered so
+// mutations/actions that call `rateLimit(...)` can reach it.
+function makeT() {
+  const t = convexTest(schema, modules);
+  rateLimiterTest.register(t);
+  return t;
+}
 async function makeUser(t: ReturnType<typeof convexTest>, device: string, nickname: string) {
   return await t.mutation(api.users.login, { deviceId: device, nickname });
 }
@@ -45,7 +53,7 @@ async function makeSession(
 
 describe("users", () => {
   it("loginWithWorkos creates one user per WorkOS identity and is idempotent", async () => {
-    const t = convexTest(schema, modules);
+    const t = makeT();
     const alice = t.withIdentity({
       subject: "user_01ALICE",
       name: "Alice Wang",
@@ -66,7 +74,7 @@ describe("users", () => {
   });
 
   it("loginWithWorkos requires a signed-in identity and respects a nickname", async () => {
-    const t = convexTest(schema, modules);
+    const t = makeT();
     await expect(t.mutation(api.users.loginWithWorkos, {})).rejects.toThrow(/请先登录/);
     expect(await t.query(api.users.me, {})).toBeNull();
     const alice = t.withIdentity({ subject: "user_01ALICE", name: "Alice" });
@@ -75,7 +83,7 @@ describe("users", () => {
   });
 
   it("login is idempotent per device and updates the nickname", async () => {
-    const t = convexTest(schema, modules);
+    const t = makeT();
     const first = await makeUser(t, "dev-a", "阿泽");
     const again = await makeUser(t, "dev-a", "泽泽");
     expect(again).toBe(first);
@@ -86,7 +94,7 @@ describe("users", () => {
   });
 
   it("login creates separate users for separate devices and defaults blank names", async () => {
-    const t = convexTest(schema, modules);
+    const t = makeT();
     const a = await makeUser(t, "dev-a", "A");
     const b = await makeUser(t, "dev-b", "   ");
     expect(a).not.toBe(b);
@@ -95,14 +103,14 @@ describe("users", () => {
   });
 
   it("login rejects an empty device id", async () => {
-    const t = convexTest(schema, modules);
+    const t = makeT();
     await expect(
       t.mutation(api.users.login, { deviceId: "  ", nickname: "x" }),
     ).rejects.toThrow(/设备标识/);
   });
 
   it("setProactive toggles and clamps the cadence to 5..240 minutes", async () => {
-    const t = convexTest(schema, modules);
+    const t = makeT();
     const userId = await makeUser(t, "dev-a", "阿泽");
     await t.mutation(api.users.setProactive, {
       userId,
@@ -126,7 +134,7 @@ describe("users", () => {
 
 describe("memories", () => {
   it("saveMemories skips duplicates, blanks and trims long text", async () => {
-    const t = convexTest(schema, modules);
+    const t = makeT();
     const userId = await makeUser(t, "dev-a", "阿泽");
     const long = "长".repeat(300);
     const inserted = await t.mutation(internal.sidecar.saveMemories, {
@@ -152,7 +160,7 @@ describe("memories", () => {
   });
 
   it("deleteMemory removes only that memory", async () => {
-    const t = convexTest(schema, modules);
+    const t = makeT();
     const userId = await makeUser(t, "dev-a", "阿泽");
     await t.mutation(internal.sidecar.saveMemories, {
       userId,
@@ -168,7 +176,7 @@ describe("memories", () => {
   });
 
   it("memories are scoped to their user", async () => {
-    const t = convexTest(schema, modules);
+    const t = makeT();
     const a = await makeUser(t, "dev-a", "A");
     const b = await makeUser(t, "dev-b", "B");
     await t.mutation(internal.sidecar.saveMemories, {
@@ -181,7 +189,7 @@ describe("memories", () => {
 
 describe("topics", () => {
   it("createTopic starts pending; setTopicStatus moves it out of the pending list", async () => {
-    const t = convexTest(schema, modules);
+    const t = makeT();
     const userId = await makeUser(t, "dev-a", "阿泽");
     const topicId = await t.mutation(internal.sidecar.createTopic, {
       userId,
@@ -201,7 +209,7 @@ describe("topics", () => {
 
 describe("sessions and remarks", () => {
   it("listSessions returns one user's sessions newest first", async () => {
-    const t = convexTest(schema, modules);
+    const t = makeT();
     const a = await makeUser(t, "dev-a", "A");
     const b = await makeUser(t, "dev-b", "B");
     const s1 = await makeSession(t, a);
@@ -224,7 +232,7 @@ describe("sessions and remarks", () => {
   });
 
   it("keeps a WorkOS account's memories, sessions and remarks to that identity", async () => {
-    const t = convexTest(schema, modules);
+    const t = makeT();
     const alice = t.withIdentity({ subject: "user_ALICE", name: "Alice" });
     const aliceId = await alice.mutation(api.users.loginWithWorkos, {});
     const bob = t.withIdentity({ subject: "user_BOB", name: "Bob" });
@@ -268,7 +276,7 @@ describe("sessions and remarks", () => {
   });
 
   it("device-mode users (no WorkOS identity) keep working without an account", async () => {
-    const t = convexTest(schema, modules);
+    const t = makeT();
     const userId = await makeUser(t, "dev-a", "阿泽");
     const sessionId = await makeSession(t, userId);
     expect(await t.query(api.sidecar.listSessions, { userId })).toHaveLength(1);
@@ -278,7 +286,7 @@ describe("sessions and remarks", () => {
   });
 
   it("getLatestLiveSessionInternal skips ended sessions", async () => {
-    const t = convexTest(schema, modules);
+    const t = makeT();
     const userId = await makeUser(t, "dev-a", "A");
     await makeSession(t, userId, "ended");
     expect(
@@ -290,7 +298,7 @@ describe("sessions and remarks", () => {
   });
 
   it("ensureSession reuses the live session but applies a new persona and title", async () => {
-    const t = convexTest(schema, modules);
+    const t = makeT();
     const userId = await makeUser(t, "dev-a", "A");
     const live = await makeSession(t, userId, "live");
     const again = await t.mutation(api.sidecar.ensureSession, {
@@ -310,7 +318,7 @@ describe("sessions and remarks", () => {
   });
 
   it("lastUserRemarkAtInternal reports the newest user message only", async () => {
-    const t = convexTest(schema, modules);
+    const t = makeT();
     const userId = await makeUser(t, "dev-a", "A");
     const sessionId = await makeSession(t, userId);
     expect(
@@ -333,7 +341,7 @@ describe("sessions and remarks", () => {
   });
 
   it("listRemarks serves the newest 200 remarks in chronological order", async () => {
-    const t = convexTest(schema, modules);
+    const t = makeT();
     const userId = await makeUser(t, "dev-a", "A");
     const sessionId = await makeSession(t, userId);
     await t.run(async (ctx) => {
@@ -354,7 +362,7 @@ describe("sessions and remarks", () => {
   });
 
   it("listRemarks attaches the snapshot URL for screenshot remarks", async () => {
-    const t = convexTest(schema, modules);
+    const t = makeT();
     const userId = await makeUser(t, "dev-a", "A");
     const sessionId = await makeSession(t, userId);
     const storageId = await t.run(async (ctx) =>
@@ -380,7 +388,7 @@ describe("sessions and remarks", () => {
   });
 
   it("remarks come back oldest first and deleteSession cleans everything up", async () => {
-    const t = convexTest(schema, modules);
+    const t = makeT();
     const userId = await makeUser(t, "dev-a", "A");
     const sessionId = await makeSession(t, userId);
     await t.mutation(internal.sidecar.addUserRemark, {
@@ -423,7 +431,7 @@ describe("sessions and remarks", () => {
 
 describe("site files", () => {
   it("registerFile replaces a path and removeFile deletes the blob", async () => {
-    const t = convexTest(schema, modules);
+    const t = makeT();
     const store = (text: string) =>
       t.run(async (ctx) =>
         ctx.storage.store(new Blob([text], { type: "text/html" })),
@@ -447,7 +455,7 @@ describe("site files", () => {
 
 describe("tts clip cache", () => {
   it("saveClip replaces the blob for the same key", async () => {
-    const t = convexTest(schema, modules);
+    const t = makeT();
     const store = (text: string) =>
       t.run(async (ctx) =>
         ctx.storage.store(new Blob([text], { type: "audio/wav" })),
@@ -463,5 +471,51 @@ describe("tts clip cache", () => {
     expect(hit2?.storageId).toBe(b);
     expect(await t.run(async (ctx) => ctx.storage.get(a))).toBeNull();
     expect(await t.query(internal.ttsStore.getClip, { key: "other" })).toBeNull();
+  });
+});
+
+describe("rate limits", () => {
+  it("caps upload URLs per caller and does not block another caller", async () => {
+    const t = makeT();
+    // The `uploads` bucket holds 20 tokens for the shared anonymous caller.
+    for (let i = 0; i < 20; i++) {
+      await t.mutation(api.sidecar.generateUploadUrl, {});
+    }
+    await expect(t.mutation(api.sidecar.generateUploadUrl, {})).rejects.toThrow(/太频繁/);
+    // A signed-in identity has its own bucket.
+    const alice = t.withIdentity({ subject: "user_RL_ALICE" });
+    await expect(alice.mutation(api.sidecar.generateUploadUrl, {})).resolves.toBeTruthy();
+  });
+
+  it("caps repeated device sign-ins from the same device only", async () => {
+    const t = makeT();
+    for (let i = 0; i < 5; i++) {
+      await t.mutation(api.users.login, { deviceId: "dev-rl", nickname: "x" });
+    }
+    await expect(
+      t.mutation(api.users.login, { deviceId: "dev-rl", nickname: "x" }),
+    ).rejects.toThrow(/太频繁/);
+    await expect(
+      t.mutation(api.users.login, { deviceId: "dev-other", nickname: "y" }),
+    ).resolves.toBeTruthy();
+  });
+
+  it("caps chat turns per user without affecting other users", async () => {
+    const t = makeT();
+    const userId = await makeUser(t, "dev-rl", "阿泽");
+    const sessionId = await makeSession(t, userId);
+    // `ask` allows a burst of 6 per user; each call consumes one.
+    for (let i = 0; i < 6; i++) {
+      await t.action(api.sidecar.ask, { sessionId, text: `第 ${i} 句` });
+    }
+    await expect(
+      t.action(api.sidecar.ask, { sessionId, text: "太多了" }),
+    ).rejects.toThrow(/太频繁/);
+    // Another user has their own bucket.
+    const otherUser = await makeUser(t, "dev-rl2", "小李");
+    const otherSession = await makeSession(t, otherUser);
+    await expect(
+      t.action(api.sidecar.ask, { sessionId: otherSession, text: "另一人" }),
+    ).resolves.toBeNull();
   });
 });

@@ -6,6 +6,7 @@ import {
   query,
 } from "./_generated/server";
 import { assertCanAccessUser } from "./authz";
+import { rateLimit } from "./rates";
 
 /** Enter the app: find or create the local device's user row. */
 export const login = mutation({
@@ -14,6 +15,7 @@ export const login = mutation({
     const deviceId = args.deviceId.trim();
     const nickname = args.nickname.trim().slice(0, 24) || "朋友";
     if (!deviceId) throw new Error("缺少设备标识");
+    await rateLimit(ctx, "logins", `device:${deviceId}`);
     const existing = await ctx.db
       .query("users")
       .withIndex("by_device", (q) => q.eq("deviceId", deviceId))
@@ -54,6 +56,7 @@ export const loginWithWorkos = mutation({
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("请先登录");
     const subject = identity.subject;
+    await rateLimit(ctx, "logins", `workos:${subject}`);
     const provided = args.nickname?.trim().slice(0, 24);
     const now = Date.now();
     const existing = await ctx.db

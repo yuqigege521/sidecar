@@ -2,6 +2,7 @@
 
 import { v } from "convex/values";
 import { action } from "./_generated/server";
+import { callerKey, rateLimit } from "./rates";
 
 const ASSEMBLYAI_BASE = "https://api.assemblyai.com/v2";
 
@@ -16,11 +17,13 @@ function sleep(ms: number): Promise<void> {
  */
 export const streamingToken = action({
   args: {},
-  handler: async (): Promise<{ token: string; expiresInSeconds: number }> => {
+  handler: async (ctx): Promise<{ token: string; expiresInSeconds: number }> => {
     const apiKey = process.env.ASSEMBLYAI_API_KEY;
     if (!apiKey) {
       throw new Error("ASSEMBLYAI_NOT_CONFIGURED");
     }
+    await rateLimit(ctx, "voiceToken", await callerKey(ctx));
+    await rateLimit(ctx, "assemblyGlobal");
     const response = await fetch("https://token.assemblyai.com/v1/token", {
       method: "POST",
       headers: {
@@ -57,6 +60,8 @@ export const listen = action({
     if (!apiKey) {
       throw new Error("ASSEMBLYAI_NOT_CONFIGURED");
     }
+    await rateLimit(ctx, "transcribe", await callerKey(ctx));
+    await rateLimit(ctx, "assemblyGlobal");
     const blob = await ctx.storage.get(args.storageId);
     if (!blob) throw new Error("找不到这段录音");
     const audio = Buffer.from(await blob.arrayBuffer());

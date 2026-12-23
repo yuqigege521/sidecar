@@ -7,6 +7,7 @@ import { action, internalAction, type ActionCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
 import { describeError, getChatModel, tryParseJson } from "./llm";
 import { assertCanAccessSessionFromAction } from "./authz";
+import { rateLimit } from "./rates";
 
 const TONE: Record<string, string> = {
   friend:
@@ -207,6 +208,8 @@ export const suggestNow = action({
     if (session.status !== "live") throw new Error("这场已经结束了");
     const userId = session.userId;
     if (!userId) throw new Error("先登录再让它找话题");
+    await rateLimit(ctx, "suggest", userId);
+    await rateLimit(ctx, "llmGlobal");
     try {
       const memories = await gatherMemoryLines(ctx, userId);
       const result = await composeProactive(ctx, {

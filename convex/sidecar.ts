@@ -20,6 +20,7 @@ import {
   assertCanAccessSessionFromAction,
   assertCanAccessUser,
 } from "./authz";
+import { callerKey, rateLimit } from "./rates";
 import type { Id } from "./_generated/dataModel";
 
 const DEFAULT_TITLES = {
@@ -62,6 +63,7 @@ export const startSession = mutation({
   },
   handler: async (ctx, args) => {
     if (args.userId) await assertCanAccessUser(ctx, args.userId);
+    await rateLimit(ctx, "sessions", args.userId ?? "anon");
     return await insertSession(ctx, {
       persona: args.persona as Persona,
       title: args.title,
@@ -99,6 +101,8 @@ export const ensureSession = mutation({
       if (Object.keys(patch).length > 0) await ctx.db.patch(live._id, patch);
       return live._id as Id<"sessions">;
     }
+    // Only opening a brand-new conversation counts against the limit.
+    await rateLimit(ctx, "sessions", args.userId);
     return await insertSession(ctx, {
       persona: (args.persona as Persona | undefined) ?? "friend",
       title: args.title,
@@ -127,7 +131,11 @@ export const endSession = mutation({
 /** Upload URL for a screenshot or a voice clip (Convex file storage). */
 export const generateUploadUrl = mutation({
   args: {},
-  handler: async (ctx) => await ctx.storage.generateUploadUrl(),
+  handler: async (ctx) => {
+    await rateLimit(ctx, "uploads", await callerKey(ctx));
+    await rateLimit(ctx, "uploadsGlobal");
+    return await ctx.storage.generateUploadUrl();
+  },
 });
 
 /** Save the screenshot row, then let the agent react in the background. */
@@ -224,6 +232,8 @@ export const look = action({
     if (!session) throw new Error("找不到这场会话");
     await assertCanAccessSessionFromAction(ctx, session);
     if (session.status !== "live") throw new Error("这场已经结束了");
+    await rateLimit(ctx, "look", session.userId ?? session._id);
+    await rateLimit(ctx, "llmGlobal");
     const snapshotId: Id<"snapshots"> = await ctx.runMutation(
       internal.sidecar.recordSnapshot,
       {
@@ -256,6 +266,8 @@ export const ask = action({
     if (session.status !== "live") throw new Error("这场已经结束了");
     const text = args.text.trim();
     if (!text) throw new Error("没有听到内容");
+    await rateLimit(ctx, "ask", session.userId ?? session._id);
+    await rateLimit(ctx, "llmGlobal");
     await ctx.runMutation(internal.sidecar.addUserRemark, {
       sessionId: args.sessionId,
       text,

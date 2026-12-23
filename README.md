@@ -32,6 +32,7 @@ Built for **Build Break** (https://buildbreak.sh) with **Convex**, **AssemblyAI*
 | --- | --- |
 | Backend: database, queries, mutations, actions, file storage, scheduler, cron, HTTP actions | **Convex** (`convex/`) |
 | Agent threads + conversation history | `@convex-dev/agent` (`convex/ai.ts`) |
+| Rate limits on paid endpoints | `@convex-dev/rate-limiter` (`convex/rates.ts`) |
 | Realtime speech-to-text (streaming WS + one-shot) | **AssemblyAI** (`convex/voice.ts`, `src/App.tsx`) |
 | Text-to-speech spoken replies (cached) | **AssemblyAI TTS** (`convex/tts.ts`, `convex/ttsStore.ts`) + browser speech synthesis fallback |
 | Web search for chat + proactive topics | **Firecrawl** (`convex/web.ts`) |
@@ -65,7 +66,8 @@ convex/
   auth.config.ts     WorkOS AuthKit JWT validation
   users.ts           sign-in (WorkOS identity or device nickname), proactive settings
   http.ts, site.ts   serve the built frontend from *.convex.site (incl. /callback)
-  convex.config.ts   agent component + declared env vars
+  convex.config.ts   agent + rate-limiter components + declared env vars
+  rates.ts           named rate limits (per caller + global budgets) and helpers
 src/
   App.tsx            sign-in gate, landing, voice/chat/screen panels, memories
   main.tsx           ConvexProviderWithAuthKit + AuthKitProvider when WorkOS is on
@@ -104,6 +106,23 @@ Set these on the Convex deployment (dashboard → Settings → Environment Varia
 - **Device nickname** (fallback when WorkOS is not configured): the original “我该怎么称呼你？” form, stored per browser via localStorage + `users.login`.
 
 A user created through WorkOS owns their data: `convex/authz.ts` only lets that signed-in identity read or change their memories, sessions, remarks, screenshots and settings (device-mode rows have no `workosId` and stay open).
+
+## Rate limits
+
+`convex/rates.ts` uses the `@convex-dev/rate-limiter` component to cap the endpoints that cost money or call a third party. Each caller gets a token-bucket keyed by their WorkOS identity (or user / device id), and a shared `*Global` bucket caps total spend:
+
+| Limit | Applied to | Burst / refill |
+| --- | --- | --- |
+| `ask` + `llmGlobal` | chat turns (`sidecar.ask`) | 6 burst, 20 / min per user; 30 / 90 per min globally |
+| `look` + `llmGlobal` | screenshot remarks (`sidecar.look`) | 6 burst, 15 / min per user |
+| `suggest` + `llmGlobal` | “让它找个话题” (`proactive.suggestNow`) | 2 burst, 6 / min per user |
+| `tts` + `ttsGlobal` | uncached spoken lines (`tts.speak`) | 10 burst, 40 / min per caller |
+| `voiceToken`, `transcribe` + `assemblyGlobal` | realtime voice token, push-to-talk transcription | 4 burst each; 20 / 60 per min globally |
+| `uploads` + `uploadsGlobal` | upload URLs (`sidecar.generateUploadUrl`) | 20 burst, 60 / min per caller |
+| `logins` | device sign-in and WorkOS account claim | 5 burst, 10 / min per device / account |
+| `sessions` | opening a new conversation (`ensureSession`, `startSession`) | 4 burst, 10 / min per user |
+
+When a bucket is spent the call throws `操作太频繁了，N 秒后再试` and the UI shows that in its toast (a limited `tts.speak` falls back to the browser voice). TTS cache hits do not consume tokens.
 
 ## Develop locally
 

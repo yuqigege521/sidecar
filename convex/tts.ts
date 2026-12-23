@@ -3,6 +3,7 @@
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { action } from "./_generated/server";
+import { callerKey, rateLimit } from "./rates";
 
 const TTS_URL = "https://tts.us.assemblyai.com/v1/speech";
 
@@ -44,6 +45,10 @@ export const speak = action({
       const url = await ctx.storage.getUrl(cached.storageId);
       if (url) return { url, cached: true, voiceId };
     }
+
+    // Only lines that actually call AssemblyAI count against the limits.
+    await rateLimit(ctx, "tts", await callerKey(ctx));
+    await rateLimit(ctx, "ttsGlobal");
 
     const response = await fetch(TTS_URL, {
       method: "POST",
