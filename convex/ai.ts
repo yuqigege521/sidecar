@@ -228,17 +228,20 @@ export const reactToSnapshot = internalAction({
         { sessionId: args.sessionId },
       );
       if (latestId && latestId !== args.snapshotId) return;
-      const snapshot = await ctx.runQuery(internal.sidecar.getSnapshotInternal, {
-        snapshotId: args.snapshotId,
-      });
+      // Read the screenshot and the memory block side by side.
+      const [snapshot, memoryBlock] = await Promise.all([
+        ctx.runQuery(internal.sidecar.getSnapshotInternal, {
+          snapshotId: args.snapshotId,
+        }),
+        session.userId
+          ? gatherMemory(ctx, session.userId)
+          : Promise.resolve(""),
+      ]);
       if (!snapshot) throw new Error("找不到截图");
       const blob = await ctx.storage.get(snapshot.storageId);
       if (!blob) throw new Error("截图文件丢失");
       const bytes = new Uint8Array(await blob.arrayBuffer());
       const dataUrl = `data:image/jpeg;base64,${Buffer.from(bytes).toString("base64")}`;
-      const memoryBlock = session.userId
-        ? await gatherMemory(ctx, session.userId)
-        : "";
       const prompt: ModelMessage[] = [
         {
           role: "user",
@@ -307,28 +310,31 @@ export const replyToUser = internalAction({
     if (!session || session.status !== "live") return;
     const userId = session.userId;
     try {
-      const remarks = await ctx.runQuery(internal.sidecar.listRemarksInternal, {
-        sessionId: args.sessionId,
-        limit: 16,
-      });
+      // Every input is fetched in parallel (history, memory profile, semantic
+      // recall, screenshots, activity) so a reply waits for the slowest one
+      // instead of for all of them in turn.
+      const [remarks, memoryBlock, relatedFacts, screen, activity] =
+        await Promise.all([
+          ctx.runQuery(internal.sidecar.listRemarksInternal, {
+            sessionId: args.sessionId,
+            limit: 16,
+          }),
+          userId ? gatherMemory(ctx, userId) : Promise.resolve(""),
+          userId
+            ? gatherRelatedMemory(ctx, userId, args.text)
+            : Promise.resolve([] as string[]),
+          loadScreenImages(ctx, args.sessionId),
+          ctx.runQuery(internal.sidecar.latestActivityInternal, {
+            sessionId: args.sessionId,
+          }),
+        ]);
       // The just-saved user message is the last row; it goes in as the live turn.
       const history = remarks
         .slice(0, Math.max(0, remarks.length - 1))
         .filter((remark: { text: string }) => !remark.text.startsWith("⚠️"))
         .slice(-12);
-      const memoryBlock = userId ? await gatherMemory(ctx, userId) : "";
-      // Semantic recall for what was just said; fails soft without Supermemory.
-      const related = userId
-        ? relatedMemoryLines(
-            await gatherRelatedMemory(ctx, userId, args.text),
-            memoryBlock,
-          )
-        : [];
-      const { images, newestId } = await loadScreenImages(ctx, args.sessionId);
-      const activity = await ctx.runQuery(
-        internal.sidecar.latestActivityInternal,
-        { sessionId: args.sessionId },
-      );
+      const related = relatedMemoryLines(relatedFacts, memoryBlock);
+      const { images, newestId } = screen;
       const system = withRelated(
         withMemory(PERSONA_PROMPTS[session.persona], memoryBlock),
         related,

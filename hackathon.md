@@ -13,7 +13,7 @@
 - **Auth:** WorkOS
 - **AI models:** gpt-4o-mini (code default in `convex/llm.ts`; the deployment picks the real model through `OPENAI_MODEL`)
 - **Started:** 2026-12-22T21:10:58Z
-- **Last updated:** 2026-12-23T15:05:00Z
+- **Last updated:** 2026-12-23T15:20:00Z
 
 ## Partner evidence
 
@@ -117,3 +117,6 @@ Two small completeness items: (1) **rename a conversation** — the session head
 
 ### 2026-12-23
 “让它重说一遍”: a button under the latest reply (live sessions) re-runs the answer to your last message. `sidecar.regenerateLastReply` finds the last user remark in a descending scan and deletes every agent remark listed before it (ordering by list position rather than timestamps, which collide when rows land in the same millisecond), then schedules `ai.replyToUser` again — the new reply replaces the old one and is spoken. 116 tests pass (new: dropping the trailing reply while keeping earlier history, no-user-message / ended-session rejection, authz refusal for other accounts); backend deployed, frontend rebuilt and published (`convex/sidecar.ts`, `convex/sidecar.test.ts`, `src/App.tsx`, `README.md`).
+
+### 2026-12-23
+Two small things that affect how it feels: (1) push-to-talk transcriptions now go to `ask` with `spoken: true`, so the prompt tells the model the text came from speech and may have ASR slips (the live voice loop already did this; the hold-to-talk path didn't). (2) `replyToUser` now fetches its inputs in parallel with `Promise.all` (history query, memory profile, semantic recall from Supermemory, screen images, latest activity) and `reactToSnapshot` reads the screenshot and the memory block together, so a reply waits for the slowest call instead of for each one in sequence. 116 tests pass; frontend rebuilt and published, backend deployed (`src/App.tsx`, `convex/ai.ts`, `README.md`).

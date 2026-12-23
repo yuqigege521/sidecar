@@ -844,7 +844,7 @@ function TalkPanel({
         onToast("没听清你说了什么，再说一次？");
         return;
       }
-      await ask({ sessionId, text: transcript });
+      await ask({ sessionId, text: transcript, spoken: true });
     } catch (error) {
       const message = errorMessage(error);
       if (message.includes("ASSEMBLYAI_NOT_CONFIGURED")) {
