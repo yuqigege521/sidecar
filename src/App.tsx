@@ -5,6 +5,7 @@ import { api } from "../convex/_generated/api";
 import type { Doc, Id } from "../convex/_generated/dataModel";
 import { downsampleToInt16 } from "./lib/audio";
 import { splitSentences } from "./lib/speak";
+import { looksLikeEcho } from "./lib/echo";
 import {
   dataUrlToBlob,
   getDesktopBridge,
@@ -107,10 +108,24 @@ type TtsSpeak = (args: {
 
 let currentAudio: HTMLAudioElement | null = null;
 let speakSeq = 0;
+// What the agent last said out loud + when it last spoke, so the open mic's
+// transcriptions can be checked against it (self-echo filter).
+let lastSpokenText = "";
+let lastSpokenAt = 0;
+const ECHO_WINDOW_MS = 4000;
+
+/** True when a fresh transcript is probably the agent's own voice. */
+function isSelfEcho(transcript: string): boolean {
+  return (
+    Date.now() - lastSpokenAt < ECHO_WINDOW_MS &&
+    looksLikeEcho(transcript, lastSpokenText)
+  );
+}
 
 /** Stop whatever is being spoken (browser voice or an AssemblyAI clip). */
 function stopSpeaking() {
   speakSeq++;
+  lastSpokenAt = Date.now();
   if (typeof window !== "undefined" && "speechSynthesis" in window) {
     window.speechSynthesis.cancel();
   }
@@ -217,6 +232,8 @@ function waitForAudio(
  */
 async function speakText(text: string, persona: PersonaId, tts?: TtsSpeak) {
   stopSpeaking();
+  lastSpokenText = text;
+  lastSpokenAt = Date.now();
   const seq = speakSeq;
   const style =
     VOICE_STYLES.find((s) => s.id === getVoicePrefs().style) ?? VOICE_STYLES[0];
@@ -1820,12 +1837,17 @@ function VoiceChatPanel({
               const order = typeof msg.turn_order === "number" ? msg.turn_order : -1;
               if (!sentTurns.has(order)) {
                 sentTurns.add(order);
-                setHeardCount((count) => count + 1);
-                void ask({
-                  sessionId,
-                  text: msg.transcript.trim(),
-                  spoken: true,
-                }).catch((error) => onToast(`发送失败：${errorMessage(error)}`));
+                if (isSelfEcho(msg.transcript)) {
+                  // The mic picked up the agent's own voice: don't reply to it.
+                  setCaption("（听到的是我自己的声音，已忽略）");
+                } else {
+                  setHeardCount((count) => count + 1);
+                  void ask({
+                    sessionId,
+                    text: msg.transcript.trim(),
+                    spoken: true,
+                  }).catch((error) => onToast(`发送失败：${errorMessage(error)}`));
+                }
               }
             }
           } else if (msg.type === "Termination") {

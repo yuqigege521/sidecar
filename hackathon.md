@@ -13,7 +13,7 @@
 - **Auth:** WorkOS
 - **AI models:** gpt-4o-mini (code default in `convex/llm.ts`; the deployment picks the real model through `OPENAI_MODEL`)
 - **Started:** 2026-12-22T21:10:58Z
-- **Last updated:** 2026-12-23T13:35:00Z
+- **Last updated:** 2026-12-23T13:50:00Z
 
 ## Partner evidence
 
@@ -96,3 +96,6 @@ Home-page notice for proactive lines: while you're on the landing page the frien
 
 ### 2026-12-23
 One-click voice entry: the landing page's primary action is now “语音开聊” (with “打字聊天 →” alongside): it ensures the live conversation, enters it with an `autoVoice` flag, and `VoiceChatPanel` starts listening by itself on mount (one ref so it only auto-starts once). `AppShell` owns `autoVoice` and clears it on back/sign-out. e2e with a fake microphone: clicking “语音开聊” lands in the session with the voice panel already at “正在听” (WS connected), zero console errors. 103 tests still pass; frontend rebuilt and published (`src/App.tsx`, `README.md`).
+
+### 2026-12-23
+Voice-loop safety: with hands-free voice the microphone stays open while the agent speaks through the speakers, so it could transcribe its own voice and reply to itself. Added a self-echo filter (`src/lib/echo.ts`: `normalizeSpeech` strips punctuation/space/case, `looksLikeEcho` matches containment or ≥80% character overlap; 6 tests) and wired it into the live voice panel: `speakText` / `stopSpeaking` record the last spoken line + timestamp, and a finalized AssemblyAI turn arriving within 4 s that looks like that line is ignored (caption says “（听到的是我自己的声音，已忽略）”, not counted, not sent). 109 tests pass, frontend rebuilt and published (`src/lib/echo.ts`, `src/lib/echo.test.ts`, `src/App.tsx`, `README.md`).
