@@ -229,6 +229,31 @@ describe("toFocus", () => {
   });
 });
 
+describe("parseRemark intent", () => {
+  it("reads ask / hint / note intents", () => {
+    expect(
+      parseRemark('{"remark":"你现在在做什么？","intent":"ask"}').intent,
+    ).toBe("ask");
+    expect(
+      parseRemark('{"remark":"试试先别浪。","intent":"hint"}').intent,
+    ).toBe("hint");
+    expect(
+      parseRemark('{"remark":"这波不错。","intent":"note"}').intent,
+    ).toBe("note");
+    // Trimmed and case-insensitive.
+    expect(
+      parseRemark('{"remark":"这波不错。","intent":"  ASK "}').intent,
+    ).toBe("ask");
+  });
+
+  it("drops unknown or missing intents", () => {
+    expect(parseRemark('{"remark":"嗯","intent":"roast"}').intent).toBeUndefined();
+    expect(parseRemark('{"remark":"嗯","intent":null}').intent).toBeUndefined();
+    expect(parseRemark('{"remark":"嗯"}').intent).toBeUndefined();
+    expect(parseRemark("纯文本没有意图").intent).toBeUndefined();
+  });
+});
+
 describe("parseRemark skip", () => {
   it("returns skip for {skip:true} and keeps the activity it worked out", () => {
     const plain = parseRemark('{"skip":true}');

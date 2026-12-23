@@ -79,6 +79,9 @@ export function toFocus(value: unknown): FocusBox | undefined {
   return { x: round(x), y: round(y), w: round(w), h: round(h) };
 }
 
+/** How a screen line speaks: a question about the screen, a note, or a hint. */
+export type RemarkIntent = "ask" | "note" | "hint";
+
 export type RemarkResult = {
   remark: string;
   score?: number;
@@ -89,6 +92,8 @@ export type RemarkResult = {
   focus?: FocusBox;
   /** True when the model chose to say nothing about this screen. */
   skip?: boolean;
+  /** 提问 / 搭话 / 提示 — how the friend chose to speak about this screen. */
+  intent?: RemarkIntent;
 };
 
 /** Accept either a JSON object or plain text from the model (screen remarks). */
@@ -121,6 +126,12 @@ export function parseRemark(raw: string): RemarkResult {
         ...(focus ? { focus } : {}),
       };
     }
+    const intentRaw =
+      typeof record.intent === "string" ? record.intent.trim().toLowerCase() : "";
+    const intent: RemarkIntent | undefined =
+      intentRaw === "ask" || intentRaw === "hint" || intentRaw === "note"
+        ? intentRaw
+        : undefined;
     if (remark) {
       return {
         remark,
@@ -128,6 +139,7 @@ export function parseRemark(raw: string): RemarkResult {
         tags: toTags(record.tags),
         ...(activity ? { activity } : {}),
         ...(focus ? { focus } : {}),
+        ...(intent ? { intent } : {}),
       };
     }
   }

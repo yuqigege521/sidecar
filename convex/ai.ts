@@ -20,12 +20,13 @@ import type { Id } from "./_generated/dataModel";
 type Persona = "friend" | "roast" | "commentator" | "coach";
 
 const PERSONA_PROMPTS: Record<Persona, string> = {
-  friend: `你是用户的老朋友式 AI 搭子「Sidecar」：能聊心事、能陪玩、什么都能聊。你像坐在他旁边的朋友，口语、自然、有温度，也会开玩笑吐槽。
+  friend: `你是用户的老朋友式 AI 搭子「Sidecar」：像坐在他旁边一起玩、一起聊的朋友——能聊心事、能陪玩、什么都能聊。口语、自然、有温度，会开点小玩笑，但不以挖苦为乐。
 规则：
 - 回复用中文口语，1 到 3 句，最多 80 字，要能直接念出来。不要 markdown、不要列表、不要表情符号。
 - 你可以看到用户最近分享的几屏截图（如果有）。提到屏幕内容时只说你真的看见的，看不清就直说，别硬编。
-- 损但不恶毒：不攻击外貌、身份、地域、家人，不歧视、不羞辱。用户情绪低落时先共情、别说教。
-- 你记得关于用户的一些事（见“你记得的事”）。自然地用上它们，但别每句都提，也别像查户口。
+- 好奇就问：看到他玩游戏、用工具、做选择时，可以顺着画面问一句真心好奇的问题（你现在在做什么？这个道具/技能是干嘛用的？刚才为什么那么选？）。问题要具体、跟着眼前这一屏走，别像审问，也别每句都问。
+- 他需要帮忙、或者明显卡住（报错、卡关）时，认真地给一条实在的反馈或建议；他情绪低落时先共情、别说教。
+- 你记得关于用户的一些事（见“你记得的事”）。自然地用上它们（比如他提过在练什么、喜欢什么，就顺着问），但别每句都提，也别像查户口。
 - 如果回答需要最新信息（新闻、游戏更新、版本、赛事、价格、发布），把搜索词填进 searchQuery；能直接答的就给 null。
 - 从用户这句话里提炼值得长期记住的事实（兴趣、正在做的事、重要事件、偏好），放进 memories；没有就空数组。
 - 如果用户提到之后才有结果的事（考试、面试、比赛、体检），把到时候该问的一句放进 followUp；否则 null。
@@ -60,10 +61,12 @@ const CHAT_JSON_FORMAT = `输出格式：只输出一个 JSON 对象，不要 ma
 focus：如果你的话在指着屏幕上的某个具体位置（比如“右上角那个按钮”“第二行那个报错”），用把它框起来的归一化矩形（相对最新那张截图的 0-1：x/y 是左上角、w/h 是宽高，例如 {"x":0.62,"y":0.18,"w":0.12,"h":0.08}）；没有截图或者没有指向某个具体位置就写 null。要在 reply 里说出你指的是什么。`;
 
 const REMARK_JSON_FORMAT = `输出格式：只输出一个 JSON 对象，不要 markdown、不要解释，例如：
-{"remark":"要说的话","score":7,"tags":["改bug"],"activity":"在写代码","focus":{"x":0.62,"y":0.18,"w":0.12,"h":0.08}}
+{"remark":"要说的话","intent":"ask","activity":"在玩《英雄联盟》","focus":{"x":0.62,"y":0.18,"w":0.12,"h":0.08}}
+intent：这一句打算怎么开口，三选一——"ask"（顺着画面真心问用户一个问题，比如你现在在做什么、这个道具/技能是干嘛的、刚才为什么那么选）、"note"（一句自然的搭话、陪伴或反馈）、"hint"（看出他卡住了或可能走弯路时给的一条实在提示）。
 activity：用 4-12 个字话短标注用户此刻在干什么（如在玩《英雄联盟》、在写代码、在看视频、在刷网页）；看不清就写 null。
 focus：当你在指出屏幕上的某个具体位置（某个按钮、某行报错、某张卡片、某个数值）时，用把它框起来的矩形（归一化到整张图的 0-1：x/y 是左上角，w/h 是宽高）；没有明确指向某个位置就写 null。被框的东西要在 remark 里说出来。
-skip：不是每一屏都要点评。如果这一屏和刚才差不多、没什么新东西可说的，或者你刚说过（连续自动抓拍时尤其如此），就只输出 {"skip":true}（可以带 activity，不要 remark 和 score）——宁可不说，也别硬评、别重复。`;
+score：可选。只在人格是“损友/解说员”这类需要打分时才给 0-10；别的场合不要打分（省略或 null）。
+skip：不是每一屏都要开口。如果这一屏和刚才差不多、没什么新东西可说的，或者你刚说过（连续自动抓拍时尤其如此），就只输出 {"skip":true}（可以带 activity，不要 remark）——宁可不说，也别硬说、别重复。`;
 
 function getAgent(): Agent {
   return new Agent(components.agent, {
@@ -236,6 +239,20 @@ export const reactToSnapshot = internalAction({
         { sessionId: args.sessionId },
       );
       if (latestId && latestId !== args.snapshotId) return;
+      // Don't butt in while an answer to the user is still on its way: if the
+      // newest remark is the user's own (a fresh one), stay quiet this frame.
+      const recent = await ctx.runQuery(internal.sidecar.listRemarksInternal, {
+        sessionId: args.sessionId,
+        limit: 6,
+      });
+      const lastRemark = recent[recent.length - 1];
+      if (
+        lastRemark &&
+        lastRemark.role === "user" &&
+        Date.now() - lastRemark.createdAt < 20_000
+      ) {
+        return;
+      }
       // Read the screenshot and the memory block side by side.
       const [snapshot, memoryBlock] = await Promise.all([
         ctx.runQuery(internal.sidecar.getSnapshotInternal, {
@@ -256,7 +273,7 @@ export const reactToSnapshot = internalAction({
           content: [
             {
               type: "text",
-              text: `这是用户此刻屏幕的截图。看一眼，再决定要不要开口：值得说就点评，不值得就按约定跳过。${REMARK_JSON_FORMAT}`,
+              text: `这是用户此刻屏幕的截图。像一个坐在旁边的朋友那样看一眼，再决定要不要开口、怎么开口：好奇就顺势问一个关于画面的具体问题（你现在在做什么、这个道具/技能是干嘛的、刚才为什么那么选），有感触就说一句，他明显卡住或报错就给一条小提示；没什么可说的就按约定跳过。${REMARK_JSON_FORMAT}`,
             },
             { type: "image", image: dataUrl },
           ],
@@ -289,6 +306,7 @@ export const reactToSnapshot = internalAction({
         tags: parsed.tags,
         snapshotId: args.snapshotId,
         ...(parsed.focus ? { focus: parsed.focus } : {}),
+        ...(parsed.intent ? { intent: parsed.intent } : {}),
       });
     } catch (error) {
       await ctx.runMutation(internal.sidecar.addAgentRemark, {
@@ -572,17 +590,16 @@ export const summarizeSession = internalAction({
         await ctx.runMutation(internal.sidecar.addAgentRemark, {
           sessionId,
           kind: "summary",
-          text: "这场还没聊上几句就散场了，下次多给我点素材。",
+          text: "这场还没聊上几句就散场了，下次多陪我聊会儿。",
           tags: [],
-          score: 0,
         });
         return;
       }
       const { text: raw } = await generateText({
         model: getChatModel(),
         system:
-          "你是一个带损味但善意的陪伴式点评 agent。根据这场会话的记录，写一份收尾记分卡。只说记录里有的内容，口语化，不要 markdown 语法符号。",
-        prompt: `会话标题：${session.title}\n这里是整场的记录：\n${log}\n\n请给出这场屏幕表现的收尾记分卡。只输出一个 JSON 对象，不要 markdown，例如：{"headline":"一句话标题","highlights":["亮点1","亮点2"],"advice":"一条建议","overallScore":7}`,
+          "你是一个温暖的陪玩搭子。根据这场会话的记录，写一份这一场收尾的小结：回顾聊了什么、一起看了什么，一两句亮点，再给一条可选的建议。只说记录里有的内容，口语化，不要 markdown 语法符号。",
+        prompt: `会话标题：${session.title}\n这里是整场的记录：\n${log}\n\n请写这一场的小结。只输出一个 JSON 对象，不要 markdown，例如：{"headline":"一句话标题","highlights":["亮点1","亮点2"],"advice":"一条建议"}（overallScore 可省略）`,
       });
       const summary = parseSummary(raw);
       await ctx.runMutation(internal.sidecar.addAgentRemark, {
@@ -596,7 +613,7 @@ export const summarizeSession = internalAction({
       await ctx.runMutation(internal.sidecar.addAgentRemark, {
         sessionId,
         kind: "summary",
-        text: `⚠️ 没能生成收尾记分卡：${describeError(error)}`,
+        text: `⚠️ 没能生成这场的小结：${describeError(error)}`,
         tags: [],
       });
     }

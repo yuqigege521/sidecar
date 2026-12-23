@@ -741,6 +741,36 @@ describe("renameSession + addMemory", () => {
   });
 });
 
+describe("screen line intent", () => {
+  it("addAgentRemark stores ask/hint intent and listRemarks returns it", async () => {
+    const t = makeT();
+    const userId = await makeUser(t, "dev-intent", "阿泽");
+    const sessionId = await makeSession(t, userId);
+    await t.mutation(internal.sidecar.addAgentRemark, {
+      sessionId,
+      kind: "remark",
+      text: "这个道具是干嘛的？",
+      tags: [],
+      intent: "ask",
+    });
+    await t.mutation(internal.sidecar.addAgentRemark, {
+      sessionId,
+      kind: "remark",
+      text: "右下角有个提示。",
+      tags: [],
+      intent: "hint",
+    });
+    await t.mutation(internal.sidecar.addAgentRemark, {
+      sessionId,
+      kind: "remark",
+      text: "这波不错。",
+      tags: [],
+    });
+    const list = await t.query(api.sidecar.listRemarks, { sessionId });
+    expect(list.map((r) => r.intent)).toEqual(["ask", "hint", undefined]);
+  });
+});
+
 describe("latestRemark (home-page notice)", () => {
   it("returns the newest agent line, skipping user lines, errors and scorecards", async () => {
     const s = await test_latestRemark();

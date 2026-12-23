@@ -382,6 +382,9 @@ export const addAgentRemark = internalMutation({
       v.object({ x: v.number(), y: v.number(), w: v.number(), h: v.number() }),
     ),
     streaming: v.optional(v.boolean()),
+    intent: v.optional(
+      v.union(v.literal("ask"), v.literal("note"), v.literal("hint")),
+    ),
   },
   handler: async (ctx, args) => {
     return await ctx.db.insert("remarks", {
@@ -394,6 +397,7 @@ export const addAgentRemark = internalMutation({
       tags: args.tags,
       focus: args.focus,
       streaming: args.streaming,
+      intent: args.intent,
       createdAt: Date.now(),
     });
   },

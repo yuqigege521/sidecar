@@ -83,6 +83,10 @@ export default defineSchema({
     // True while a reply is still being generated (its text grows sentence by
     // sentence and the client speaks each new sentence as it lands).
     streaming: v.optional(v.boolean()),
+    // How a screen line speaks: a question about the screen, a note, or a hint.
+    intent: v.optional(
+      v.union(v.literal("ask"), v.literal("note"), v.literal("hint")),
+    ),
     createdAt: v.number(),
   })
     .index("by_session", ["sessionId", "createdAt"])

@@ -23,7 +23,7 @@ import {
 } from "./lib/voice";
 
 const PERSONAS = [
-  { id: "friend", label: "老友", desc: "聊心事、陪玩、什么都能聊" },
+  { id: "friend", label: "老友", desc: "陪你玩、什么都聊，好奇你在干嘛" },
   { id: "roast", label: "损友", desc: "嘴替吐槽，损但不恶毒" },
   { id: "commentator", label: "解说员", desc: "实时解说你的操作" },
   { id: "coach", label: "教练", desc: "先损一句，再给建议" },
@@ -62,6 +62,7 @@ const PERSONA_PITCH: Record<PersonaId, number> = {
 
 const CADENCES = [
   { label: "静默", seconds: 0 },
+  { label: "很少", seconds: 45 },
   { label: "偶尔", seconds: 15 },
   { label: "话痨", seconds: 5 },
 ] as const;
@@ -570,7 +571,7 @@ function ScreenPanel({
   const streamRef = useRef<MediaStream | null>(null);
   const busyRef = useRef(false);
   const [sharing, setSharing] = useState(false);
-  const [cadenceIndex, setCadenceIndex] = useState<number>(1);
+  const [cadenceIndex, setCadenceIndex] = useState<number>(2);
   const [capturing, setCapturing] = useState(false);
   // Privacy switch: stop every capture (button, cadence, desktop hotkey).
   const [watchingPaused, setWatchingPaused] = useState(false);
@@ -1380,12 +1381,22 @@ function RemarkCard({
           )}
           {isSummary && (
             <span className="rounded-full border border-emerald-300 bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
-              收尾记分卡
+              这场小结
+            </span>
+          )}
+          {remark.intent === "ask" && (
+            <span className="rounded-full border border-sky-300 bg-sky-100 px-2 py-0.5 text-[10px] font-semibold text-sky-800">
+              提问
+            </span>
+          )}
+          {remark.intent === "hint" && (
+            <span className="rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+              提示
             </span>
           )}
           {remark.score !== undefined && !isError && (
             <span className="mono rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
-              节目效果 {remark.score}/10
+              打分 {remark.score}/10
             </span>
           )}
           {remark.tags?.map((tag) => (
@@ -1582,10 +1593,10 @@ function Feed({
             </div>
             <p className="max-w-xs text-sm text-[#7c8088]">
               {term.trim()
-                ? "没有匹配的点评。"
+                ? "没有匹配的话。"
                 : live
                   ? "说句话，或者把屏幕分享给它看 —— 它会开口的。"
-                  : "这一场没有留下点评。"}
+                  : "这一场没有留下什么话。"}
             </p>
           </div>
         )}
@@ -2401,14 +2412,14 @@ function SessionView({
               }}
               className="btn-line px-4 py-2 text-xs"
             >
-              {ending ? "正在收尾…" : "结束这场 · 出记分卡"}
+              {ending ? "正在收尾…" : "结束这场 · 出小结"}
             </button>
           )}
         </div>
       </div>
       {!live && (
         <p className="card-quiet px-4 py-3 text-xs text-[#5b5e66]">
-          这场已经结束了。下面是它看过的屏幕和留下的记分卡；想看新的吐槽就回首页开一场新的。
+          这场已经结束了。下面是它看过的屏幕和留下的小结；想接着聊就回首页开一场新的。
         </p>
       )}
       <VoiceChatPanel
@@ -2445,6 +2456,7 @@ type DemoBeat =
       activity?: string;
       score?: string;
       tags?: string[];
+      intent?: "ask" | "note" | "hint";
     };
 
 // A short scripted moment for the home page: an evening of gaming where the
@@ -2455,11 +2467,16 @@ const DEMO_BEATS: DemoBeat[] = [
     who: "agent",
     kind: "remark",
     activity: "在玩《英雄联盟》",
-    score: "8/10",
-    tags: ["操作"],
-    text: "哟，12 杀 3 死，这波可以啊——不过技能都在冷却，对面打野还压在下路，先别浪。",
+    intent: "ask",
+    text: "12 杀 3 死了，这波发育挺肥啊——刚才你为啥先交闪现去追他？",
   },
-  { who: "user", text: "哈哈行，那我稳一点" },
+  { who: "user", text: "怕他跑了哈哈，结果被反杀" },
+  {
+    who: "agent",
+    kind: "remark",
+    intent: "hint",
+    text: "下次留个位移再追，他敢回头你就赚了。",
+  },
   {
     who: "agent",
     kind: "proactive",
@@ -2608,9 +2625,19 @@ function DemoShowcase({
                       </span>
                     )}
                     {beat.kind === "reply" && <span className={chip}>接话</span>}
+                    {beat.intent === "ask" && (
+                      <span className="rounded-full border border-sky-300 bg-sky-100 px-2 py-0.5 text-[10px] font-semibold text-sky-800">
+                        提问
+                      </span>
+                    )}
+                    {beat.intent === "hint" && (
+                      <span className="rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                        提示
+                      </span>
+                    )}
                     {beat.score && (
                       <span className="mono rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
-                        节目效果 {beat.score}
+                        打分 {beat.score}
                       </span>
                     )}
                     {beat.tags?.map((tag) => (
@@ -2650,7 +2677,7 @@ function DemoShowcase({
         </div>
       </div>
       <p className="mt-3 text-[11px] leading-relaxed text-[#9a958a]">
-        看屏吐槽、主动搭话、联网查资料、记住你的事——都是它自己决定的；它说的话会用语音念出来，你也可以按住直接跟它说。
+        看屏搭话、好奇发问、主动聊起你的事、联网查资料、记住你——都是它自己决定的；它说的话会用语音念出来，你也可以按住直接跟它说。
       </p>
     </section>
   );
