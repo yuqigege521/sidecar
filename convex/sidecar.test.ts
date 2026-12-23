@@ -480,6 +480,36 @@ describe("sessions and remarks", () => {
   });
 });
 
+describe("latest snapshot guard", () => {
+  it("latestSnapshotIdInternal points at the newest snapshot of a session", async () => {
+    const t = makeT();
+    const userId = await makeUser(t, "dev-latest", "阿泽");
+    const sessionId = await makeSession(t, userId);
+    expect(
+      await t.query(internal.sidecar.latestSnapshotIdInternal, { sessionId }),
+    ).toBeNull();
+    const first = await t.run(async (ctx) =>
+      ctx.db.insert("snapshots", {
+        sessionId,
+        storageId: await ctx.storage.store(new Blob(["a"], { type: "image/jpeg" })),
+        takenAt: Date.now() - 5000,
+      }),
+    );
+    const second = await t.run(async (ctx) =>
+      ctx.db.insert("snapshots", {
+        sessionId,
+        storageId: await ctx.storage.store(new Blob(["b"], { type: "image/jpeg" })),
+        takenAt: Date.now(),
+      }),
+    );
+    const latest = await t.query(internal.sidecar.latestSnapshotIdInternal, {
+      sessionId,
+    });
+    expect(latest).toBe(second);
+    expect(latest).not.toBe(first);
+  });
+});
+
 describe("focus box", () => {
   it("addAgentRemark stores a focus box and listRemarks returns it", async () => {
     const t = makeT();

@@ -6,7 +6,7 @@ import { v } from "convex/values";
 import { components, internal } from "./_generated/api";
 import { internalAction, type ActionCtx } from "./_generated/server";
 import { describeError, getChatModel } from "./llm";
-import { parseChatOutput, parseRemark, parseSummary, tryParseJson } from "./parse";
+import { parseChatOutput, parseRemark, parseSummary } from "./parse";
 import { mergeMemoryLines, relatedMemoryLines } from "./memoryText";
 import type { Id } from "./_generated/dataModel";
 
@@ -49,7 +49,8 @@ const PERSONA_PROMPTS: Record<Persona, string> = {
 };
 
 const CHAT_JSON_FORMAT = `输出格式：只输出一个 JSON 对象，不要 markdown、不要解释，例如：
-{"reply":"要说的话","searchQuery":null,"memories":[{"text":"用户喜欢 AI","kind":"preference"}],"followUp":null}`;
+{"reply":"要说的话","searchQuery":null,"memories":[{"text":"用户喜欢 AI","kind":"preference"}],"followUp":null,"focus":null}
+focus：如果你的话在指着屏幕上的某个具体位置（比如“右上角那个按钮”“第二行那个报错”），用把它框起来的归一化矩形（相对最新那张截图的 0-1：x/y 是左上角、w/h 是宽高，例如 {"x":0.62,"y":0.18,"w":0.12,"h":0.08}）；没有截图或者没有指向某个具体位置就写 null。要在 reply 里说出你指的是什么。`;
 
 const REMARK_JSON_FORMAT = `输出格式：只输出一个 JSON 对象，不要 markdown、不要解释，例如：
 {"remark":"要说的话","score":7,"tags":["改bug"],"activity":"在写代码","focus":{"x":0.62,"y":0.18,"w":0.12,"h":0.08}}
@@ -129,11 +130,14 @@ function withMemory(system: string, memoryBlock: string): string {
     : system;
 }
 
-/** Load the latest 3 screen snapshots (fresh ones) as data URLs, oldest first. */
+/**
+ * Load the latest 3 screen snapshots (fresh ones) as data URLs, oldest first,
+ * plus the id of the newest one (so a reply can point at it).
+ */
 async function loadScreenImages(
   ctx: ActionCtx,
   sessionId: Id<"sessions">,
-): Promise<string[]> {
+): Promise<{ images: string[]; newestId: Id<"snapshots"> | null }> {
   try {
     const recent = await ctx.runQuery(internal.sidecar.recentSnapshotsInternal, {
       sessionId,
@@ -145,15 +149,18 @@ async function loadScreenImages(
       .slice(0, 3)
       .reverse();
     const urls: string[] = [];
+    let newestId: Id<"snapshots"> | null = null;
     for (const snapshot of fresh) {
       const blob = await ctx.storage.get(snapshot.storageId);
       if (!blob) continue;
       const bytes = new Uint8Array(await blob.arrayBuffer());
       urls.push(`data:image/jpeg;base64,${Buffer.from(bytes).toString("base64")}`);
+      // `fresh` runs oldest → newest, so the last one that loaded is the newest.
+      newestId = snapshot._id;
     }
-    return urls;
+    return { images: urls, newestId };
   } catch {
-    return [];
+    return { images: [], newestId: null };
   }
 }
 
@@ -213,6 +220,14 @@ export const reactToSnapshot = internalAction({
     });
     if (!session || session.status !== "live") return;
     try {
+      // Fast auto-capture can queue several frames: only the newest frame is
+      // worth a remark, so older queued frames bow out (and remarks never
+      // arrive out of order).
+      const latestId = await ctx.runQuery(
+        internal.sidecar.latestSnapshotIdInternal,
+        { sessionId: args.sessionId },
+      );
+      if (latestId && latestId !== args.snapshotId) return;
       const snapshot = await ctx.runQuery(internal.sidecar.getSnapshotInternal, {
         snapshotId: args.snapshotId,
       });
@@ -309,7 +324,7 @@ export const replyToUser = internalAction({
             memoryBlock,
           )
         : [];
-      const images = await loadScreenImages(ctx, args.sessionId);
+      const { images, newestId } = await loadScreenImages(ctx, args.sessionId);
       const activity = await ctx.runQuery(
         internal.sidecar.latestActivityInternal,
         { sessionId: args.sessionId },
@@ -345,6 +360,8 @@ export const replyToUser = internalAction({
       const first = await generateText({ model, system, messages });
       const out = parseChatOutput(first.text);
       let usedSearch = false;
+      // Where the reply points on the newest screenshot (if anywhere).
+      let focus = out.focus;
 
       if (out.searchQuery) {
         try {
@@ -375,27 +392,16 @@ export const replyToUser = internalAction({
                 { role: "assistant", content: first.text } as ModelMessage,
                 {
                   role: "user",
-                  content: `我刚联网搜索「${out.searchQuery}」得到这些结果：\n${webText}\n\n请结合这些结果，回到你原本的人设，写出最终要对用户说的话（中文口语，1-3 句，80 字内，能直接念出来）。只输出 JSON：{"reply":"..."}`,
+                  content: `我刚联网搜索「${out.searchQuery}」得到这些结果：\n${webText}\n\n请结合这些结果，回到你原本的人设，写出最终要对用户说的话（中文口语，1-3 句，80 字内，能直接念出来）。只输出 JSON：{"reply":"...","focus":null}（focus 规则同上：指着屏幕具体位置就填归一化框，否则 null）。`,
                 } as ModelMessage,
               ],
             });
-            const secondJson = tryParseJson(second.text);
-            let finalReply = "";
-            if (
-              secondJson &&
-              typeof secondJson === "object" &&
-              typeof (secondJson as Record<string, unknown>).reply === "string"
-            ) {
-              finalReply = ((secondJson as Record<string, unknown>).reply as string).trim();
+            const secondOut = parseChatOutput(second.text);
+            if (secondOut.reply && secondOut.reply !== "（模型这次没说出话来）") {
+              out.reply = secondOut.reply;
+              // The final reply replaced the draft: its focus (if any) wins.
+              focus = secondOut.focus;
             }
-            if (!finalReply) {
-              finalReply = second.text
-                .trim()
-                .replace(/^```(?:json)?\s*/i, "")
-                .replace(/```\s*$/, "")
-                .trim();
-            }
-            if (finalReply) out.reply = finalReply;
           }
         } catch (error) {
           console.log("web search failed:", describeError(error));
@@ -407,6 +413,9 @@ export const replyToUser = internalAction({
         kind: "reply",
         text: out.reply,
         tags: usedSearch ? ["联网"] : [],
+        // Pointing works for chat replies too: attach the newest screenshot
+        // the model was looking at and the box it referred to.
+        ...(focus && newestId ? { snapshotId: newestId, focus } : {}),
       });
 
       if (userId) {

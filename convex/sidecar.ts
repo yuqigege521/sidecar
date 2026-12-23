@@ -228,6 +228,19 @@ export const getLatestLiveSessionInternal = internalQuery({
   },
 });
 
+/** Id of the newest snapshot of a session (null when there is none). */
+export const latestSnapshotIdInternal = internalQuery({
+  args: { sessionId: v.id("sessions") },
+  handler: async (ctx, args) => {
+    const latest = await ctx.db
+      .query("snapshots")
+      .withIndex("by_session", (q) => q.eq("sessionId", args.sessionId))
+      .order("desc")
+      .first();
+    return latest?._id ?? null;
+  },
+});
+
 /** When the user last sent a message (null if they never have). */
 export const lastUserRemarkAtInternal = internalQuery({
   args: { sessionId: v.id("sessions") },

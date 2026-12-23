@@ -230,6 +230,9 @@ async function speakText(text: string, persona: PersonaId, tts?: TtsSpeak) {
       const requests = sentences.map((sentence) =>
         tts({ text: sentence, voiceId: voice.id, language: voice.lang }),
       );
+      // If we bail out on one failed sentence, the other requests may still
+      // reject later; swallow those so they don't surface as unhandled.
+      requests.forEach((request) => request.catch(() => undefined));
       for (let index = 0; index < sentences.length; index++) {
         let result: { url: string | null };
         try {

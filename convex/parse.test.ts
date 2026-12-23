@@ -244,3 +244,29 @@ describe("parseRemark focus", () => {
     expect(parseRemark('{"remark":"嗯"}').focus).toBeUndefined();
   });
 });
+
+describe("parseChatOutput focus", () => {
+  it("carries a focus box for a reply that points at the screen", () => {
+    const out = parseChatOutput(
+      JSON.stringify({
+        reply: "右边那个按钮点一下就好",
+        searchQuery: null,
+        memories: [],
+        followUp: null,
+        focus: { x: 0.72, y: 0.3, w: 0.1, h: 0.06 },
+      }),
+    );
+    expect(out.focus).toEqual({ x: 0.72, y: 0.3, w: 0.1, h: 0.06 });
+    expect(out.reply).toBe("右边那个按钮点一下就好");
+  });
+
+  it("omits focus when the model says null or gives junk", () => {
+    expect(
+      parseChatOutput(JSON.stringify({ reply: "嗯", focus: null })).focus,
+    ).toBeUndefined();
+    expect(
+      parseChatOutput(JSON.stringify({ reply: "嗯", focus: { x: "a" } })).focus,
+    ).toBeUndefined();
+    expect(parseChatOutput("纯文本回复").focus).toBeUndefined();
+  });
+});

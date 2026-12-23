@@ -129,6 +129,8 @@ export type ChatOutput = {
   searchQuery: string | null;
   memories: ExtractedMemory[];
   followUp: string | null;
+  /** Where on the newest screenshot the reply is pointing, if anywhere. */
+  focus?: FocusBox;
 };
 
 export function normalizeKind(value: unknown): ExtractedMemory["kind"] {
@@ -171,12 +173,14 @@ export function parseChatOutput(raw: string): ChatOutput {
           return [];
         })
       : [];
+    const focus = toFocus(record.focus);
     if (reply) {
       return {
         reply,
         searchQuery: cleanNullableText(record.searchQuery),
         memories: memories.slice(0, 5),
         followUp: cleanNullableText(record.followUp),
+        ...(focus ? { focus } : {}),
       };
     }
   }
