@@ -13,7 +13,7 @@
 - **Auth:** WorkOS
 - **AI models:** gpt-4o-mini (code default in `convex/llm.ts`; the deployment picks the real model through `OPENAI_MODEL`)
 - **Started:** 2026-12-22T21:10:58Z
-- **Last updated:** 2026-12-23T14:50:00Z
+- **Last updated:** 2026-12-23T15:05:00Z
 
 ## Partner evidence
 
@@ -114,3 +114,6 @@ Delete a single conversation from the UI: `sidecar.deleteSession` existed but no
 
 ### 2026-12-23
 Two small completeness items: (1) **rename a conversation** — the session header title is clickable (inline input + 保存/取消, 40-char cap); new `sidecar.renameSession` trims, rejects blanks and enforces authz. (2) **add a memory by hand** — the “它记得的你” panel has a “记一条” input; new `sidecar.addMemory` trims/clips to 200, dedupes against existing text, defaults kind to 事实, stores `source: manual`, and schedules `memorySync.rememberMemory` so Supermemory gets it too (and a later edit/delete can find the document id). 113 tests pass (new: renameSession authz/trim/clip/blank; addMemory authz/trim/dedupe/kind); backend deployed, frontend rebuilt and published (`convex/sidecar.ts`, `convex/memorySync.ts`, `convex/sidecar.test.ts`, `src/App.tsx`, `README.md`).
+
+### 2026-12-23
+“让它重说一遍”: a button under the latest reply (live sessions) re-runs the answer to your last message. `sidecar.regenerateLastReply` finds the last user remark in a descending scan and deletes every agent remark listed before it (ordering by list position rather than timestamps, which collide when rows land in the same millisecond), then schedules `ai.replyToUser` again — the new reply replaces the old one and is spoken. 116 tests pass (new: dropping the trailing reply while keeping earlier history, no-user-message / ended-session rejection, authz refusal for other accounts); backend deployed, frontend rebuilt and published (`convex/sidecar.ts`, `convex/sidecar.test.ts`, `src/App.tsx`, `README.md`).

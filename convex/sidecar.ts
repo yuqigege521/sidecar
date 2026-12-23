@@ -256,6 +256,39 @@ export const lastUserRemarkAtInternal = internalQuery({
 });
 
 /**
+ * “让它重说一遍”：drop what the agent said after the last user message and
+ * answer that message again (new reply replaces the old one in the feed).
+ */
+export const regenerateLastReply = mutation({
+  args: { sessionId: v.id("sessions") },
+  handler: async (ctx, args) => {
+    const session = await assertCanAccessSession(ctx, args.sessionId);
+    if (!session) throw new Error("找不到这场会话");
+    if (session.status !== "live") throw new Error("这场已经结束了");
+    // Descending scan: everything before the last user message in this list
+    // came after it (comparing timestamps alone breaks when several rows land
+    // in the same millisecond).
+    const recent = await ctx.db
+      .query("remarks")
+      .withIndex("by_session", (q) => q.eq("sessionId", args.sessionId))
+      .order("desc")
+      .take(24);
+    const userIndex = recent.findIndex((remark) => remark.role === "user");
+    if (userIndex < 0) throw new Error("还没有可以重答的话");
+    const lastUser = recent[userIndex];
+    const trailing = recent
+      .slice(0, userIndex)
+      .filter((remark) => remark.role === "agent");
+    for (const remark of trailing) await ctx.db.delete(remark._id);
+    await ctx.scheduler.runAfter(0, internal.ai.replyToUser, {
+      sessionId: args.sessionId,
+      text: lastUser.text,
+    });
+    return { text: lastUser.text, removed: trailing.length };
+  },
+});
+
+/**
  * Public action: the client uploaded a screenshot; store it and schedule the
  * agent's spoken remark. Returns the snapshot id immediately.
  */

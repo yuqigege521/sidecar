@@ -546,6 +546,73 @@ describe("memory edit + persona switch", () => {
   });
 });
 
+describe("regenerateLastReply", () => {
+  it("drops the agent reply after the last user message and keeps earlier history", async () => {
+    const t = makeT();
+    const userId = await makeUser(t, "dev-regen", "阿泽");
+    const sessionId = await makeSession(t, userId);
+    await t.mutation(internal.sidecar.addAgentRemark, {
+      sessionId,
+      kind: "greeting",
+      text: "开场白",
+      tags: [],
+    });
+    await t.mutation(internal.sidecar.addUserRemark, { sessionId, text: "第一句" });
+    await t.mutation(internal.sidecar.addAgentRemark, {
+      sessionId,
+      kind: "reply",
+      text: "第一次回复",
+      tags: [],
+    });
+    // Backdate nothing; just move on to a later exchange.
+    await t.mutation(internal.sidecar.addUserRemark, { sessionId, text: "第二句" });
+    await t.mutation(internal.sidecar.addAgentRemark, {
+      sessionId,
+      kind: "reply",
+      text: "这次的回复",
+      tags: [],
+    });
+
+    const result = await t.mutation(api.sidecar.regenerateLastReply, { sessionId });
+    expect(result.removed).toBe(1);
+    expect(result.text).toBe("第二句");
+    const texts = (await t.query(api.sidecar.listRemarks, { sessionId })).map(
+      (r) => r.text,
+    );
+    // Earlier greeting + first exchange untouched; the last reply is gone.
+    expect(texts).toEqual(["开场白", "第一句", "第一次回复", "第二句"]);
+  });
+
+  it("rejects a session with no user message and an ended session", async () => {
+    const t = makeT();
+    const userId = await makeUser(t, "dev-regen2", "阿泽");
+    const sessionId = await makeSession(t, userId);
+    await expect(
+      t.mutation(api.sidecar.regenerateLastReply, { sessionId }),
+    ).rejects.toThrow(/还没有/);
+
+    const ended = await makeSession(t, userId, "ended");
+    await t.mutation(internal.sidecar.addUserRemark, { sessionId: ended, text: "x" });
+    await expect(
+      t.mutation(api.sidecar.regenerateLastReply, { sessionId: ended }),
+    ).rejects.toThrow(/结束/);
+  });
+
+  it("refuses another account's session (authz)", async () => {
+    const t = makeT();
+    const alice = t.withIdentity({ subject: "user_REGEN_A", name: "Alice" });
+    const aliceId = await alice.mutation(api.users.loginWithWorkos, {});
+    const sessionId = await makeSession(t, aliceId);
+    await t.mutation(internal.sidecar.addUserRemark, { sessionId, text: "hi" });
+    await expect(
+      t.mutation(api.sidecar.regenerateLastReply, { sessionId }),
+    ).rejects.toThrow();
+    await expect(
+      alice.mutation(api.sidecar.regenerateLastReply, { sessionId }),
+    ).resolves.toMatchObject({ text: "hi" });
+  });
+});
+
 describe("renameSession + addMemory", () => {
   it("renameSession trims, clips to 40, rejects blank and enforces authz", async () => {
     const t = makeT();

@@ -1435,6 +1435,8 @@ function Feed({
   const shown = term.trim()
     ? [...(searchResults ?? [])].sort((a, b) => a.createdAt - b.createdAt)
     : (remarks ?? []);
+  const regenerate = useMutation(api.sidecar.regenerateLastReply);
+  const [regenerating, setRegenerating] = useState(false);
   const totalScore = (remarks ?? []).filter(
     (remark) => remark.role === "agent" && remark.score !== undefined,
   );
@@ -1534,6 +1536,28 @@ function Feed({
               <span className="anim-breathe inline-block h-1.5 w-1.5 rounded-full bg-[#101114]" />
               正在想怎么回你…
             </span>
+          </div>
+        )}
+        {live && !term.trim() && !waitingReply && lastRemark?.role === "agent" && (
+          <div className="flex justify-end">
+            <button
+              type="button"
+              disabled={regenerating}
+              onClick={async () => {
+                if (regenerating) return;
+                setRegenerating(true);
+                try {
+                  await regenerate({ sessionId: session._id });
+                } catch (error) {
+                  onToast(`重说失败：${errorMessage(error)}`);
+                } finally {
+                  setRegenerating(false);
+                }
+              }}
+              className="rounded-full border border-[#e3ddd2] bg-white px-3 py-1 text-[11px] font-medium text-[#6b6e76] transition hover:border-[#101114] hover:text-[#101114] disabled:opacity-40"
+            >
+              {regenerating ? "正在重说…" : "不满意？让它重说一遍"}
+            </button>
           </div>
         )}
       </div>
