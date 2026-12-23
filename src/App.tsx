@@ -6,6 +6,7 @@ import type { Doc, Id } from "../convex/_generated/dataModel";
 import { downsampleToInt16 } from "./lib/audio";
 import { sentencePrefix, splitSentences } from "./lib/speak";
 import { looksLikeEcho } from "./lib/echo";
+import { frameSignature, isNearDuplicate } from "./lib/frames";
 import {
   dataUrlToBlob,
   getDesktopBridge,
@@ -575,6 +576,10 @@ function ScreenPanel({
   const [watchingPaused, setWatchingPaused] = useState(false);
   const pausedRef = useRef(false);
   pausedRef.current = watchingPaused;
+  // Signature of the last frame that was sent: auto-cadence captures skip the
+  // upload when the screen looks the same (nothing changed → nothing to see).
+  const lastSigRef = useRef<string | null>(null);
+  const [skippedSame, setSkippedSame] = useState(false);
   // Present when running inside the Electron shell (electron/preload.cjs).
   const [desktop] = useState<DesktopBridge | null>(() => getDesktopBridge());
 
@@ -584,13 +589,29 @@ function ScreenPanel({
     };
   }, []);
 
-  /** Upload a screenshot blob and ask the agent to look at it. */
-  const sendScreenshot = async (getBlob: () => Promise<Blob>) => {
+  /**
+   * Upload a screenshot blob and ask the agent to look at it. `auto` marks
+   * cadence captures: those skip the upload when the frame looks the same as
+   * the last one that was sent (the button and the desktop hotkey always send).
+   */
+  const sendScreenshot = async (getBlob: () => Promise<Blob>, auto = false) => {
     if (busyRef.current || !live || pausedRef.current) return;
     busyRef.current = true;
     setCapturing(true);
     try {
       const blob = await getBlob();
+      const sig = await frameSignature(blob);
+      if (
+        auto &&
+        sig &&
+        lastSigRef.current &&
+        isNearDuplicate(sig, lastSigRef.current)
+      ) {
+        setSkippedSame(true);
+        return;
+      }
+      if (sig) lastSigRef.current = sig;
+      setSkippedSame(false);
       const storageId = await uploadBlob(generateUploadUrl, blob);
       await look({ sessionId, storageId });
     } catch (error) {
@@ -601,7 +622,7 @@ function ScreenPanel({
     }
   };
 
-  const captureFrame = async () => {
+  const captureFrame = async (auto = false) => {
     if (busyRef.current || !live) return;
     const video = videoRef.current;
     if (!video || video.videoWidth === 0) {
@@ -622,21 +643,22 @@ function ScreenPanel({
       );
       if (!blob) throw new Error("截屏失败");
       return blob;
-    });
+    }, auto);
   };
 
   /** Electron: grab the primary screen via the main process (no picker). */
-  const captureDesktop = async () => {
+  const captureDesktop = async (auto = false) => {
     if (!desktop) return;
     await sendScreenshot(async () => {
       const dataUrl = await desktop.capture();
       if (!dataUrl) throw new Error("没有拿到屏幕画面");
       return await dataUrlToBlob(dataUrl);
-    });
+    }, auto);
   };
 
   /** What the 「让它看一眼」 button and the auto cadence do in this shell. */
-  const captureNow = desktop ? captureDesktop : captureFrame;
+  const captureNow = (auto = false) =>
+    desktop ? captureDesktop(auto) : captureFrame(auto);
 
   const captureRef = useRef(captureNow);
   captureRef.current = captureNow;
@@ -657,7 +679,7 @@ function ScreenPanel({
     if (!live || cadenceSeconds === 0 || watchingPaused) return;
     if (!desktop && !sharing) return;
     const timer = setInterval(() => {
-      void captureRef.current();
+      void captureRef.current(true);
     }, cadenceSeconds * 1000);
     return () => clearInterval(timer);
   }, [desktop, sharing, live, cadenceSeconds, watchingPaused]);
@@ -678,9 +700,10 @@ function ScreenPanel({
         await videoRef.current.play().catch(() => undefined);
       }
       setSharing(true);
+      lastSigRef.current = null;
       // Grab the first frame soon after sharing starts so the model has a
       // current screenshot even if the user never presses the button.
-      setTimeout(() => void captureRef.current(), 900);
+      setTimeout(() => void captureRef.current(false), 900);
       const track = stream.getVideoTracks()[0];
       track?.addEventListener("ended", () => {
         streamRef.current?.getTracks().forEach((t) => t.stop());
@@ -696,6 +719,7 @@ function ScreenPanel({
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
     if (videoRef.current) videoRef.current.srcObject = null;
+    lastSigRef.current = null;
     setSharing(false);
   };
 
@@ -800,6 +824,11 @@ function ScreenPanel({
             </button>
           ))}
         </div>
+        {skippedSame && !capturing && (
+          <span className="text-[11px] text-[#9a958a]" aria-live="polite">
+            画面没变，这次跳过
+          </span>
+        )}
         <button
           type="button"
           onClick={() => setWatchingPaused((paused) => !paused)}
@@ -1449,7 +1478,10 @@ function Feed({
       if (speakable.length > spoken) {
         const delta = speakable.slice(spoken);
         spokenCharsRef.current.set(remark._id, speakable.length);
-        if (fresh.has(remark._id) && !streaming) {
+        if (fresh.has(remark._id) && !streaming && remark.kind === "reply") {
+          // An answer to what the user just said jumps the queue (and stops
+          // whatever was on air). Screen remarks, proactive lines and cards
+          // wait for the current line to finish instead of cutting it off.
           void speakText(delta, session.persona, ttsSpeak);
         } else {
           void enqueueSpeech(delta, session.persona, ttsSpeak);

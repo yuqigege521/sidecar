@@ -87,6 +87,8 @@ export type RemarkResult = {
   activity?: string;
   /** Where on the screen the remark is pointing, if anywhere. */
   focus?: FocusBox;
+  /** True when the model chose to say nothing about this screen. */
+  skip?: boolean;
 };
 
 /** Accept either a JSON object or plain text from the model (screen remarks). */
@@ -106,6 +108,19 @@ export function parseRemark(raw: string): RemarkResult {
     const activityRaw = cleanNullableText(record.activity);
     const activity = activityRaw ? activityRaw.slice(0, 40) : undefined;
     const focus = toFocus(record.focus);
+    // The model may decide this screen isn't worth a remark: {"skip":true}
+    // (or a null remark). Nothing gets posted — but the activity label and
+    // focus box it did work out are still kept.
+    if (record.skip === true || record.remark === null) {
+      return {
+        remark: "",
+        score: undefined,
+        tags: [],
+        skip: true,
+        ...(activity ? { activity } : {}),
+        ...(focus ? { focus } : {}),
+      };
+    }
     if (remark) {
       return {
         remark,

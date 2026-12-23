@@ -229,6 +229,35 @@ describe("toFocus", () => {
   });
 });
 
+describe("parseRemark skip", () => {
+  it("returns skip for {skip:true} and keeps the activity it worked out", () => {
+    const plain = parseRemark('{"skip":true}');
+    expect(plain.skip).toBe(true);
+    expect(plain.remark).toBe("");
+    expect(plain.score).toBeUndefined();
+    const withActivity = parseRemark('{"skip":true,"activity":"在写代码"}');
+    expect(withActivity.skip).toBe(true);
+    expect(withActivity.activity).toBe("在写代码");
+  });
+
+  it("treats a null remark as skip too, but not a normal remark", () => {
+    expect(parseRemark('{"remark":null,"activity":"在看视频"}').skip).toBe(true);
+    expect(parseRemark('{"remark":"nice","score":7}').skip).toBeUndefined();
+  });
+
+  it("skip can come with a focus box", () => {
+    const skipped = parseRemark(
+      '{"skip":true,"focus":{"x":0.1,"y":0.2,"w":0.3,"h":0.1}}',
+    );
+    expect(skipped.skip).toBe(true);
+    expect(skipped.focus).toEqual({ x: 0.1, y: 0.2, w: 0.3, h: 0.1 });
+  });
+
+  it("skipping is not confused with a plain-text fallback", () => {
+    expect(parseRemark("这屏没啥好说的").skip).toBeUndefined();
+  });
+});
+
 describe("parseRemark focus", () => {
   it("carries a focus box through parseRemark", () => {
     const parsed = parseRemark(

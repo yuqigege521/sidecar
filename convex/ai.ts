@@ -62,7 +62,8 @@ focus：如果你的话在指着屏幕上的某个具体位置（比如“右上
 const REMARK_JSON_FORMAT = `输出格式：只输出一个 JSON 对象，不要 markdown、不要解释，例如：
 {"remark":"要说的话","score":7,"tags":["改bug"],"activity":"在写代码","focus":{"x":0.62,"y":0.18,"w":0.12,"h":0.08}}
 activity：用 4-12 个字话短标注用户此刻在干什么（如在玩《英雄联盟》、在写代码、在看视频、在刷网页）；看不清就写 null。
-focus：当你在指出屏幕上的某个具体位置（某个按钮、某行报错、某张卡片、某个数值）时，用把它框起来的矩形（归一化到整张图的 0-1：x/y 是左上角，w/h 是宽高）；没有明确指向某个位置就写 null。被框的东西要在 remark 里说出来。`;
+focus：当你在指出屏幕上的某个具体位置（某个按钮、某行报错、某张卡片、某个数值）时，用把它框起来的矩形（归一化到整张图的 0-1：x/y 是左上角，w/h 是宽高）；没有明确指向某个位置就写 null。被框的东西要在 remark 里说出来。
+skip：不是每一屏都要点评。如果这一屏和刚才差不多、没什么新东西可说的，或者你刚说过（连续自动抓拍时尤其如此），就只输出 {"skip":true}（可以带 activity，不要 remark 和 score）——宁可不说，也别硬评、别重复。`;
 
 function getAgent(): Agent {
   return new Agent(components.agent, {
@@ -255,7 +256,7 @@ export const reactToSnapshot = internalAction({
           content: [
             {
               type: "text",
-              text: `这是用户此刻屏幕的截图。看一眼，然后用你的方式点评这一屏。${REMARK_JSON_FORMAT}`,
+              text: `这是用户此刻屏幕的截图。看一眼，再决定要不要开口：值得说就点评，不值得就按约定跳过。${REMARK_JSON_FORMAT}`,
             },
             { type: "image", image: dataUrl },
           ],
@@ -278,6 +279,8 @@ export const reactToSnapshot = internalAction({
           activity: parsed.activity,
         });
       }
+      // The model said this screen isn't worth a remark: say nothing.
+      if (parsed.skip) return;
       await ctx.runMutation(internal.sidecar.addAgentRemark, {
         sessionId: args.sessionId,
         kind: "remark",

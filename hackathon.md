@@ -13,7 +13,7 @@
 - **Auth:** WorkOS
 - **AI models:** gpt-4o-mini (code default in `convex/llm.ts`; the deployment picks the real model through `OPENAI_MODEL`)
 - **Started:** 2026-12-22T21:10:58Z
-- **Last updated:** 2026-12-23T15:40:00Z
+- **Last updated:** 2026-12-23T16:05:00Z
 
 ## Partner evidence
 
@@ -123,3 +123,6 @@ Two small things that affect how it feels: (1) push-to-talk transcriptions now g
 
 ### 2026-12-23
 True streaming replies: `replyToUser` now consumes the model with `streamText` instead of waiting for one `generateText`. The chat JSON example reorders its fields (`searchQuery` first) so the search decision arrives before the reply text; once it reads `searchQuery: null`, `partialJsonString` + `sentencePrefix` (new pure helpers in `convex/parse.ts`, 10 tests) pull each completed sentence out of the partial JSON and the remark row is inserted (`streaming: true`) then patched sentence by sentence (`sidecar.updateAgentRemark`). On completion the final text clears `streaming`, attaches tags/focus; if the model did want a web search, the draft (if any) is deleted and the searched answer arrives as one reply; `sidecar.deleteAgentRemark` handles that. The Feed now tracks spoken characters per remark, reads only complete sentences from a streaming remark, and queues new sentences behind the one playing (`enqueueSpeech` in `src/App.tsx`, `speakText` → `speakNow` + stop-then-speak). 124 tests pass; live check on the deployment showed a reply at 2.7 s with 34 chars (`streaming: true`), 3.0 s with 51 chars, final 81 chars (`streaming: false`) (`convex/ai.ts`, `convex/parse.ts`, `convex/sidecar.ts`, `convex/schema.ts`, `src/App.tsx`, `src/lib/speak.ts`, tests, `README.md`).
+
+### 2026-12-23
+Fixed two complaints about screen comments being too eager: (1) **not every screenshot deserves a remark** — the vision prompt now tells the model it may skip (`{"skip":true}`, optionally with `activity`) when the screen is basically the same as before or there is nothing new to say, and `parseRemark` understands it (`RemarkResult.skip`); `reactToSnapshot` still stores the activity label but posts no remark. On the client, auto-cadence frames are fingerprinted with an average hash (`src/lib/frames.ts`: `averageHash`, `hashDistance`, `isNearDuplicate` at ≤5% bits, `frameSignature` via a 16×9 grayscale canvas sample) and skipped entirely when they look like the last frame sent (“画面没变，这次跳过”) — the “让它看一眼” button and the desktop hotkey always send. (2) **no more talking over itself** — only `reply` remarks (answers to what you just typed) interrupt the voice; screen remarks, proactive lines and cards now queue behind the sentence on air via `enqueueSpeech`, so the next line waits for the current one to finish. 137 tests pass (new: parseRemark skip/`remark:null`/focus with skip/plain-text not skip; frames averageHash/hashDistance/isNearDuplicate); live check: same screenshot twice → 1 remark (second skipped), new screenshot → 2nd remark, activity labels kept (`convex/parse.ts`, `convex/ai.ts`, `convex/parse.test.ts`, `src/lib/frames.ts`, `src/lib/frames.test.ts`, `src/App.tsx`, `README.md`).
