@@ -49,3 +49,35 @@ export const syncMemoryAfterEdit = internalAction({
     }
   },
 });
+
+/**
+ * After the user adds a memory by hand: store it in Supermemory and remember
+ * the document id so a later edit/delete can find it. Fails soft.
+ */
+export const rememberMemory = internalAction({
+  args: {
+    namespace: v.string(),
+    memoryId: v.id("memories"),
+    text: v.string(),
+  },
+  handler: async (ctx, args): Promise<void> => {
+    try {
+      const saved: { ok: boolean; id?: string } = await ctx.runAction(
+        internal.supermemory.remember,
+        {
+          namespace: args.namespace,
+          content: args.text,
+          metadata: { source: "manual" },
+        },
+      );
+      if (saved.ok && saved.id) {
+        await ctx.runMutation(internal.sidecar.setMemorySupermemoryId, {
+          memoryId: args.memoryId as Id<"memories">,
+          supermemoryId: saved.id,
+        });
+      }
+    } catch {
+      // Supermemory is optional
+    }
+  },
+});

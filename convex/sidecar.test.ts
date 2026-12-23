@@ -546,6 +546,73 @@ describe("memory edit + persona switch", () => {
   });
 });
 
+describe("renameSession + addMemory", () => {
+  it("renameSession trims, clips to 40, rejects blank and enforces authz", async () => {
+    const t = makeT();
+    const alice = t.withIdentity({ subject: "user_RENAME_S", name: "Alice" });
+    const aliceId = await alice.mutation(api.users.loginWithWorkos, {});
+    const sessionId = await makeSession(t, aliceId);
+    await expect(
+      alice.mutation(api.sidecar.renameSession, { sessionId, title: "   " }),
+    ).rejects.toThrow(/标题/);
+    await expect(
+      t.mutation(api.sidecar.renameSession, { sessionId, title: "Hacked" }),
+    ).rejects.toThrow();
+    await alice.mutation(api.sidecar.renameSession, {
+      sessionId,
+      title: "  周末夜聊  ",
+    });
+    expect((await alice.query(api.sidecar.getSession, { sessionId }))?.title).toBe(
+      "周末夜聊",
+    );
+    await alice.mutation(api.sidecar.renameSession, {
+      sessionId,
+      title: "长".repeat(60),
+    });
+    expect((await alice.query(api.sidecar.getSession, { sessionId }))?.title).toHaveLength(40);
+  });
+
+  it("addMemory stores a manual memory (default 事实), dedupes, trims and enforces authz", async () => {
+    const t = makeT();
+    const alice = t.withIdentity({ subject: "user_ADD_M", name: "Alice" });
+    const aliceId = await alice.mutation(api.users.loginWithWorkos, {});
+    const bob = t.withIdentity({ subject: "user_ADD_M2", name: "Bob" });
+    await bob.mutation(api.users.loginWithWorkos, {});
+
+    await expect(
+      alice.mutation(api.sidecar.addMemory, { userId: aliceId, text: "   " }),
+    ).rejects.toThrow(/不能为空/);
+    await expect(
+      bob.mutation(api.sidecar.addMemory, { userId: aliceId, text: "Hacked" }),
+    ).rejects.toThrow();
+    await expect(
+      t.mutation(api.sidecar.addMemory, { userId: aliceId, text: "Anon" }),
+    ).rejects.toThrow();
+
+    const first = await alice.mutation(api.sidecar.addMemory, {
+      userId: aliceId,
+      text: "  我对花生过敏  ",
+    });
+    const again = await alice.mutation(api.sidecar.addMemory, {
+      userId: aliceId,
+      text: "我对花生过敏",
+    });
+    expect(again).toBe(first);
+    await alice.mutation(api.sidecar.addMemory, {
+      userId: aliceId,
+      text: "下个月搬家",
+      kind: "event",
+    });
+    const list = await alice.query(api.sidecar.listMemories, { userId: aliceId });
+    expect(list.map((m) => m.text).sort()).toEqual(["下个月搬家", "我对花生过敏"].sort());
+    const manual = list.find((m) => m.text === "我对花生过敏");
+    expect(manual?.kind).toBe("fact");
+    expect(manual?.source).toBe("manual");
+    const event = list.find((m) => m.text === "下个月搬家");
+    expect(event?.kind).toBe("event");
+  });
+});
+
 describe("latestRemark (home-page notice)", () => {
   it("returns the newest agent line, skipping user lines, errors and scorecards", async () => {
     const s = await test_latestRemark();

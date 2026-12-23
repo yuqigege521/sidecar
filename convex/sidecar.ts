@@ -480,6 +480,54 @@ export const setPersona = mutation({
   },
 });
 
+/** “改标题”：rename a conversation. */
+export const renameSession = mutation({
+  args: { sessionId: v.id("sessions"), title: v.string() },
+  handler: async (ctx, args) => {
+    const session = await assertCanAccessSession(ctx, args.sessionId);
+    if (!session) throw new Error("找不到这场会话");
+    const title = args.title.trim().slice(0, 40);
+    if (!title) throw new Error("标题不能为空");
+    if (title === session.title) return;
+    await ctx.db.patch(args.sessionId, { title });
+  },
+});
+
+/** “记一条”：the user adds a memory by hand (kind defaults to 事实). */
+export const addMemory = mutation({
+  args: {
+    userId: v.id("users"),
+    text: v.string(),
+    kind: v.optional(memoryKindValidator),
+  },
+  handler: async (ctx, args) => {
+    await assertCanAccessUser(ctx, args.userId);
+    const text = args.text.trim().slice(0, 200);
+    if (!text) throw new Error("内容不能为空");
+    const existing = await ctx.db
+      .query("memories")
+      .withIndex("by_user", (q) => q.eq("userId", args.userId))
+      .order("desc")
+      .take(100);
+    const duplicate = existing.find((item) => item.text === text);
+    if (duplicate) return duplicate._id;
+    const memoryId = await ctx.db.insert("memories", {
+      userId: args.userId,
+      text,
+      kind: args.kind ?? "fact",
+      source: "manual",
+      createdAt: Date.now(),
+    });
+    // Keep Supermemory in step so the friend actually knows it.
+    await ctx.scheduler.runAfter(0, internal.memorySync.rememberMemory, {
+      namespace: args.userId,
+      memoryId,
+      text,
+    });
+    return memoryId;
+  },
+});
+
 /** Store a follow-up topic the agent will bring up when the user is quiet. */
 export const createTopic = internalMutation({
   args: {

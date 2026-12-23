@@ -1584,6 +1584,9 @@ function MemoriesPanel({
   const [editingId, setEditingId] = useState<Id<"memories"> | null>(null);
   const [editDraft, setEditDraft] = useState("");
   const [savingEdit, setSavingEdit] = useState(false);
+  const addMemory = useMutation(api.sidecar.addMemory);
+  const [newMemory, setNewMemory] = useState("");
+  const [addingMemory, setAddingMemory] = useState(false);
   const [confirmingClear, setConfirmingClear] = useState(false);
   const [clearing, setClearing] = useState(false);
   const list = memories ?? [];
@@ -1627,6 +1630,38 @@ function MemoriesPanel({
       </button>
       {open && (
         <div className="mt-4 flex flex-col gap-2">
+          <form
+            className="flex items-center gap-1.5"
+            onSubmit={async (event) => {
+              event.preventDefault();
+              if (addingMemory) return;
+              const text = newMemory.trim();
+              if (!text) return;
+              setAddingMemory(true);
+              try {
+                await addMemory({ userId, text });
+                setNewMemory("");
+              } finally {
+                setAddingMemory(false);
+              }
+            }}
+          >
+            <input
+              value={newMemory}
+              onChange={(event) => setNewMemory(event.target.value)}
+              maxLength={200}
+              aria-label="手动记一条"
+              placeholder="手动让它记住一件事（比如：我对花生过敏）"
+              className="field min-w-0 flex-1 !rounded-xl !px-3 !py-1.5 !text-xs"
+            />
+            <button
+              type="submit"
+              disabled={addingMemory || !newMemory.trim()}
+              className="shrink-0 rounded-full border border-[#e3ddd2] bg-white px-3 py-1.5 text-[11px] font-medium text-[#101114] transition hover:border-[#101114] disabled:opacity-40"
+            >
+              {addingMemory ? "…" : "记一条"}
+            </button>
+          </form>
           {list.length === 0 && (
             <p className="rounded-2xl border border-dashed border-[#ddd6ca] px-3 py-4 text-center text-xs text-[#8a867c]">
               还没有记忆。聊聊你自己，它会慢慢记住。
@@ -2079,8 +2114,12 @@ function SessionView({
   const session = useQuery(api.sidecar.getSession, { sessionId });
   const endSession = useMutation(api.sidecar.endSession);
   const setPersona = useMutation(api.sidecar.setPersona);
+  const renameSession = useMutation(api.sidecar.renameSession);
   const suggestNow = useAction(api.proactive.suggestNow);
   const [switchingPersona, setSwitchingPersona] = useState(false);
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [titleDraft, setTitleDraft] = useState("");
+  const [savingTitle, setSavingTitle] = useState(false);
   const [ending, setEnding] = useState(false);
   const [suggesting, setSuggesting] = useState(false);
 
@@ -2110,7 +2149,63 @@ function SessionView({
         <button onClick={onBack} className="btn-line px-3.5 py-1.5 text-xs">
           ← 返回
         </button>
-        <h1 className="display text-2xl sm:text-[30px]">{session.title}</h1>
+        {editingTitle ? (
+          <form
+            className="flex items-center gap-1.5"
+            onSubmit={async (event) => {
+              event.preventDefault();
+              if (savingTitle) return;
+              const next = titleDraft.trim();
+              if (!next) return;
+              setSavingTitle(true);
+              try {
+                await renameSession({ sessionId, title: next });
+                setEditingTitle(false);
+              } catch (error) {
+                onToast(`改标题失败：${errorMessage(error)}`);
+              } finally {
+                setSavingTitle(false);
+              }
+            }}
+          >
+            <input
+              autoFocus
+              value={titleDraft}
+              onChange={(event) => setTitleDraft(event.target.value)}
+              maxLength={40}
+              aria-label="对话标题"
+              className="w-56 rounded-xl border border-[#101114] bg-white px-2.5 py-1 text-lg font-bold text-[#101114] focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={savingTitle || !titleDraft.trim()}
+              className="rounded-full bg-[#101114] px-3 py-1 text-[11px] font-medium text-white disabled:opacity-40"
+            >
+              {savingTitle ? "…" : "保存"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setEditingTitle(false)}
+              className="rounded-full border border-[#e3ddd2] bg-white px-3 py-1 text-[11px] font-medium text-[#6b6e76]"
+            >
+              取消
+            </button>
+          </form>
+        ) : (
+          <h1 className="display text-2xl sm:text-[30px]">
+            <button
+              type="button"
+              onClick={() => {
+                setTitleDraft(session.title);
+                setEditingTitle(true);
+              }}
+              title="点一下改标题"
+              className="rounded-xl text-left transition hover:bg-white/70"
+            >
+              {session.title}
+            </button>
+          </h1>
+        )}
         {live ? (
           <label className="inline-flex items-center gap-1.5 text-xs text-[#5b5e66]">
             <Orb size={18} pal={PERSONA_PAL[session.persona]} />
