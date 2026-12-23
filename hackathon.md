@@ -13,7 +13,7 @@
 - **Auth:** WorkOS
 - **AI models:** gpt-4o-mini (code default in `convex/llm.ts`; the deployment picks the real model through `OPENAI_MODEL`)
 - **Started:** 2026-12-22T21:10:58Z
-- **Last updated:** 2026-12-23T00:31:07Z
+- **Last updated:** 2026-12-23T09:31:07Z
 
 ## Partner evidence
 
@@ -60,3 +60,6 @@ Added an Electron desktop shell that loads the same live web app and connects to
 
 ### 2026-12-23
 Turned on WorkOS AuthKit sign-in: `convex/auth.config.ts` validates AuthKit JWTs, `convex/users.ts` gained `loginWithWorkos` / `me` (one user row per WorkOS identity, keyed by `workosId`), the app wraps `ConvexProviderWithAuthKit` + `AuthKitProvider` in `src/main.tsx` and shows a WorkOS sign-in gate instead of the nickname form when `VITE_WORKOS_CLIENT_ID` is present (device sign-in stays as the fallback), `/callback` is routed for the AuthKit redirect, and `convex.json` registers the redirect URIs / homepage / CORS so the deploy configures the WorkOS environment. Verified live: the gate appears, clicking it redirects to the hosted AuthKit login with our client id, and `/callback` serves the app (`convex/auth.config.ts`, `convex/users.ts`, `convex/schema.ts`, `convex/http.ts`, `convex.json`, `src/main.tsx`, `src/App.tsx`, `src/lib/desktop.ts`).
+
+### 2026-12-23
+Cursor polish: browsers render `<button>` with the arrow cursor by default, so the interface never signalled what was clickable. Added base cursor rules in `src/index.css`: every clickable control (buttons, selects, labels, `role=button/tab/menuitem/option`) gets `cursor: pointer`; disabled controls (including `aria-disabled`) get `not-allowed`; text inputs keep `text`; checkboxes/radios/range get `pointer`. Buttons also get `user-select: none` and `-webkit-tap-highlight-color: transparent` so a quick double click no longer selects their label on touch or desktop. Verified live with a DOM probe: button → pointer, disabled → not-allowed, text input → text, select/checkbox → pointer, button `user-select` → none (`src/index.css`).
