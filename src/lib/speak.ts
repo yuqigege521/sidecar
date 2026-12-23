@@ -47,3 +47,30 @@ export function splitSentences(text: string): string[] {
   push();
   return parts;
 }
+
+/**
+ * The longest prefix of a (still streaming) reply that ends on a sentence
+ * boundary — the part that is safe to speak while the rest is generated.
+ */
+export function sentencePrefix(text: string): string {
+  const chars = Array.from(text);
+  let end = 0;
+  for (let i = 0; i < chars.length; i++) {
+    const ch = chars[i];
+    if ("。！？!?…；;\n".includes(ch)) {
+      let j = i;
+      while (j + 1 < chars.length && "。！？!?…".includes(chars[j + 1])) j++;
+      while (j + 1 < chars.length && "”’」』）)\"'".includes(chars[j + 1])) j++;
+      end = j + 1;
+      i = j;
+      continue;
+    }
+    if (ch === ".") {
+      const next = chars[i + 1];
+      if (next === undefined || next === " " || next === "\n") {
+        end = i + 2 <= chars.length && next === " " ? i + 2 : i + 1;
+      }
+    }
+  }
+  return chars.slice(0, end).join("");
+}

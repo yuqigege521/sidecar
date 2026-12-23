@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { splitSentences } from "./speak";
+import { sentencePrefix, splitSentences } from "./speak";
 
 describe("splitSentences", () => {
   it("splits Chinese sentences on end punctuation", () => {
@@ -42,5 +42,26 @@ describe("splitSentences", () => {
       "我想想；",
       "好像是这样。",
     ]);
+  });
+});
+
+describe("sentencePrefix", () => {
+  it("keeps only complete sentences while text is still streaming", () => {
+    expect(sentencePrefix("紧张正常。我刚帮你查了，周三上午")).toBe("紧张正常。");
+    expect(sentencePrefix("紧张正常。周三上午人不多。要不要")).toBe(
+      "紧张正常。周三上午人不多。",
+    );
+  });
+
+  it("is empty until the first boundary, and whole at the end", () => {
+    expect(sentencePrefix("还在生成没有标点")).toBe("");
+    expect(sentencePrefix("好了。")).toBe("好了。");
+    expect(sentencePrefix("")).toBe("");
+  });
+
+  it("handles quotes, ellipsis and decimals like splitSentences", () => {
+    expect(sentencePrefix("他说“先别浪。”然后")).toBe("他说“先别浪。”");
+    expect(sentencePrefix("嗯……我想想")).toBe("嗯……");
+    expect(sentencePrefix("Wait. Keep it at 3.5")).toBe("Wait. ");
   });
 });

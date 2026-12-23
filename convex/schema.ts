@@ -80,6 +80,9 @@ export default defineSchema({
     focus: v.optional(
       v.object({ x: v.number(), y: v.number(), w: v.number(), h: v.number() }),
     ),
+    // True while a reply is still being generated (its text grows sentence by
+    // sentence and the client speaks each new sentence as it lands).
+    streaming: v.optional(v.boolean()),
     createdAt: v.number(),
   })
     .index("by_session", ["sessionId", "createdAt"])

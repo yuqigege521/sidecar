@@ -381,6 +381,7 @@ export const addAgentRemark = internalMutation({
     focus: v.optional(
       v.object({ x: v.number(), y: v.number(), w: v.number(), h: v.number() }),
     ),
+    streaming: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     return await ctx.db.insert("remarks", {
@@ -392,8 +393,43 @@ export const addAgentRemark = internalMutation({
       score: args.score,
       tags: args.tags,
       focus: args.focus,
+      streaming: args.streaming,
       createdAt: Date.now(),
     });
+  },
+});
+
+/**
+ * Patch a reply while it is being streamed: the text grows sentence by
+ * sentence, and the last patch clears `streaming` and attaches focus/tags.
+ */
+export const updateAgentRemark = internalMutation({
+  args: {
+    remarkId: v.id("remarks"),
+    text: v.optional(v.string()),
+    tags: v.optional(v.array(v.string())),
+    streaming: v.optional(v.boolean()),
+    snapshotId: v.optional(v.id("snapshots")),
+    focus: v.optional(
+      v.object({ x: v.number(), y: v.number(), w: v.number(), h: v.number() }),
+    ),
+  },
+  handler: async (ctx, args) => {
+    const { remarkId, ...patch } = args;
+    const filtered = Object.fromEntries(
+      Object.entries(patch).filter(([, value]) => value !== undefined),
+    );
+    if (Object.keys(filtered).length === 0) return;
+    await ctx.db.patch(remarkId, filtered);
+  },
+});
+
+/** Drop a reply (used when a streamed draft gets replaced wholesale). */
+export const deleteAgentRemark = internalMutation({
+  args: { remarkId: v.id("remarks") },
+  handler: async (ctx, args) => {
+    const remark = await ctx.db.get(args.remarkId);
+    if (remark) await ctx.db.delete(args.remarkId);
   },
 });
 

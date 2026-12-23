@@ -222,3 +222,96 @@ export function parseSummary(raw: string): { text: string; score?: number } {
     .trim();
   return { text: stripped || "这场就这么结束了。", score: undefined };
 }
+
+/* ---------- streaming helpers (partial JSON from streamText) ---------- */
+
+/** Decode a JSON string literal that starts at `raw[start]` (a `"`). */
+function readJsonString(raw: string, start: number): { value: string; complete: boolean } {
+  let out = "";
+  let i = start + 1;
+  while (i < raw.length) {
+    const ch = raw[i];
+    if (ch === '"') return { value: out, complete: true };
+    if (ch === "\\") {
+      const next = raw[i + 1];
+      if (next === undefined) break; // escape cut off mid-stream
+      if (next === "n") out += "\n";
+      else if (next === "t") out += "\t";
+      else if (next === "r") out += "\r";
+      else if (next === "u") {
+        const hex = raw.slice(i + 2, i + 6);
+        if (hex.length < 4 || !/^[0-9a-fA-F]{4}$/.test(hex)) break;
+        out += String.fromCharCode(parseInt(hex, 16));
+        i += 4;
+      } else {
+        out += next;
+      }
+      i += 2;
+      continue;
+    }
+    out += ch;
+    i++;
+  }
+  return { value: out, complete: false };
+}
+
+/**
+ * While a JSON object is still streaming in, read the decoded prefix of the
+ * string value of `key` (null when the key hasn't appeared yet).
+ */
+export function partialJsonString(raw: string, key: string): string | null {
+  const re = new RegExp(`"${key}"\\s*:\\s*"`);
+  const m = re.exec(raw);
+  if (!m) return null;
+  return readJsonString(raw, m.index + m[0].length - 1).value;
+}
+
+export type PartialSearchDecision = "pending" | "none" | "search";
+
+/**
+ * Decide, from partial chat JSON, whether the model wants a web search before
+ * its reply is complete. "pending" means the field hasn't arrived (or is still
+ * being written), so the caller should not speak any draft reply yet.
+ */
+export function partialSearchDecision(raw: string): PartialSearchDecision {
+  const m = /"searchQuery"\s*:\s*/.exec(raw);
+  if (!m) return "pending";
+  const rest = raw.slice(m.index + m[0].length);
+  if (rest.startsWith("null")) return "none";
+  if (rest.startsWith('"')) {
+    const s = readJsonString(rest, 0);
+    if (!s.complete) return "pending";
+    const value = s.value.trim().toLowerCase();
+    // The model sometimes writes the word null inside a string; treat it
+    // like the JSON null (same leniency as cleanNullableText).
+    return value && value !== "null" && value !== "none" ? "search" : "none";
+  }
+  return "pending";
+}
+
+/**
+ * The longest prefix of `text` that ends on a sentence boundary — what is
+ * safe to speak while the rest of the reply is still being generated.
+ */
+export function sentencePrefix(text: string): string {
+  const chars = Array.from(text);
+  let end = 0;
+  for (let i = 0; i < chars.length; i++) {
+    const ch = chars[i];
+    if ("。！？!?…；;\n".includes(ch)) {
+      let j = i;
+      while (j + 1 < chars.length && "。！？!?…".includes(chars[j + 1])) j++;
+      while (j + 1 < chars.length && "”’」』）)\"'".includes(chars[j + 1])) j++;
+      end = j + 1;
+      i = j;
+      continue;
+    }
+    if (ch === ".") {
+      const next = chars[i + 1];
+      if (next === undefined || next === " " || next === "\n") {
+        end = i + 2 <= chars.length && next === " " ? i + 2 : i + 1;
+      }
+    }
+  }
+  return chars.slice(0, end).join("");
+}

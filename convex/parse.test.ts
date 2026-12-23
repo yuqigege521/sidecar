@@ -4,6 +4,9 @@ import {
   normalizeKind,
   parseChatOutput,
   parseRemark,
+  partialJsonString,
+  partialSearchDecision,
+  sentencePrefix,
   toFocus,
   parseSummary,
   toScore,
@@ -268,5 +271,46 @@ describe("parseChatOutput focus", () => {
       parseChatOutput(JSON.stringify({ reply: "嗯", focus: { x: "a" } })).focus,
     ).toBeUndefined();
     expect(parseChatOutput("纯文本回复").focus).toBeUndefined();
+  });
+});
+
+describe("streaming helpers", () => {
+  it("partialSearchDecision: pending until the field arrives, then none/search", () => {
+    expect(partialSearchDecision('{"re')).toBe("pending");
+    expect(partialSearchDecision('{"searchQuery": n')).toBe("pending");
+    expect(partialSearchDecision('{"searchQuery": null')).toBe("none");
+    expect(partialSearchDecision('{"searchQuery": null, "reply":"x')).toBe("none");
+    // A query that is still being typed is pending, not decided yet.
+    expect(partialSearchDecision('{"searchQuery": "最新 AI')).toBe("pending");
+    expect(partialSearchDecision('{"searchQuery": "最新 AI 新闻"')).toBe("search");
+    // An explicit empty string or "null" string counts as no search.
+    expect(partialSearchDecision('{"searchQuery": ""')).toBe("none");
+    expect(partialSearchDecision('{"searchQuery":"null"')).toBe("none");
+  });
+
+  it("partialJsonString decodes the growing value of a key, escapes included", () => {
+    expect(partialJsonString('{"reply":"你', "reply")).toBe("你");
+    expect(partialJsonString('{"reply":"你好\\n世界', "reply")).toBe("你好\n世界");
+    expect(partialJsonString('{"reply":"说\\"引号\\"了', "reply")).toBe('说"引号"了');
+    // An escape cut off mid-stream doesn't throw: the prefix before it is used.
+    expect(partialJsonString('{"reply":"abc\\', "reply")).toBe("abc");
+    // A unicode escape still streaming through is skipped, not mangled.
+    expect(partialJsonString('{"reply":"a\\u4f', "reply")).toBe("a");
+    expect(partialJsonString('{"reply":"a\\u4f60"}', "reply")).toBe("a你");
+    expect(partialJsonString('{"other":1}', "reply")).toBeNull();
+    expect(partialJsonString('{"text":"x"}', "reply")).toBeNull();
+  });
+
+  it("sentencePrefix returns text up to the last full sentence", () => {
+    expect(sentencePrefix("紧张正常。我刚帮你查了，周三上午")).toBe("紧张正常。");
+    expect(sentencePrefix("紧张正常。我刚帮你查了，周三上午。要不要")).toBe(
+      "紧张正常。我刚帮你查了，周三上午。",
+    );
+    expect(sentencePrefix("还在生成没有标点")).toBe("");
+    expect(sentencePrefix("他说“先别浪。”然后")).toBe("他说“先别浪。”");
+    expect(sentencePrefix("嗯……我想想")).toBe("嗯……");
+    expect(sentencePrefix("Wait. Keep it at 3.5")).toBe("Wait. ");
+    expect(sentencePrefix("")).toBe("");
+    expect(sentencePrefix("好了。")).toBe("好了。");
   });
 });

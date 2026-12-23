@@ -4,7 +4,7 @@ import { useAuth } from "@workos-inc/authkit-react";
 import { api } from "../convex/_generated/api";
 import type { Doc, Id } from "../convex/_generated/dataModel";
 import { downsampleToInt16 } from "./lib/audio";
-import { splitSentences } from "./lib/speak";
+import { sentencePrefix, splitSentences } from "./lib/speak";
 import { looksLikeEcho } from "./lib/echo";
 import {
   dataUrlToBlob,
@@ -130,9 +130,15 @@ function isSelfEcho(transcript: string): boolean {
   );
 }
 
+// Streaming replies are spoken sentence by sentence: each new sentence waits
+// in this queue behind the one still playing instead of cutting it off.
+let speechQueue: string[] = [];
+let speechDraining = false;
+
 /** Stop whatever is being spoken (browser voice or an AssemblyAI clip). */
 function stopSpeaking() {
   speakSeq++;
+  speechQueue = [];
   lastSpokenAt = Date.now();
   if (typeof window !== "undefined" && "speechSynthesis" in window) {
     window.speechSynthesis.cancel();
@@ -240,8 +246,7 @@ function waitForAudio(
  * replies are split into sentences, all requested up front so the first
  * sentence plays while the rest are still synthesizing.
  */
-async function speakText(text: string, persona: PersonaId, tts?: TtsSpeak) {
-  stopSpeaking();
+async function speakNow(text: string, persona: PersonaId, tts?: TtsSpeak) {
   lastSpokenText = text;
   lastSpokenAt = Date.now();
   const seq = speakSeq;
@@ -304,6 +309,28 @@ async function speakText(text: string, persona: PersonaId, tts?: TtsSpeak) {
     Math.min(2, PERSONA_PITCH[persona] + style.pitchOffset),
   );
   synth.speak(utterance);
+}
+
+/** Speak now, interrupting whatever was being said. */
+async function speakText(text: string, persona: PersonaId, tts?: TtsSpeak) {
+  stopSpeaking();
+  await speakNow(text, persona, tts);
+}
+
+/** Queue a line behind whatever is currently being spoken (streamed replies). */
+async function enqueueSpeech(text: string, persona: PersonaId, tts?: TtsSpeak) {
+  speechQueue.push(text);
+  if (speechDraining) return;
+  speechDraining = true;
+  try {
+    while (speechQueue.length > 0) {
+      const next = speechQueue.shift();
+      if (!next) continue;
+      await speakNow(next, persona, tts);
+    }
+  } finally {
+    speechDraining = false;
+  }
 }
 
 async function uploadBlob(
@@ -1382,6 +1409,10 @@ function Feed({
     sessionId: string | null;
     lastCreatedAt: number;
   }>({ sessionId: null, lastCreatedAt: 0 });
+  // Per remark: how many characters were already handed to the voice (a
+  // streamed reply grows sentence by sentence), and which ones were announced.
+  const spokenCharsRef = useRef<Map<string, number>>(new Map());
+  const announcedRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     if (!remarks) return;
@@ -1394,18 +1425,38 @@ function Feed({
         (max, remark) => Math.max(max, remark.createdAt),
         0,
       );
+      spokenCharsRef.current = new Map(
+        remarks.map((remark) => [remark._id, remark.text.length]),
+      );
+      announcedRef.current = new Set(remarks.map((remark) => remark._id));
       return;
     }
+    const fresh = new Set<string>();
     for (const remark of remarks) {
-      if (remark.createdAt <= state.lastCreatedAt) continue;
-      state.lastCreatedAt = Math.max(state.lastCreatedAt, remark.createdAt);
-      if (
-        live &&
-        !muted &&
-        remark.role === "agent" &&
-        !remark.text.startsWith("⚠️")
-      ) {
-        void speakText(remark.text, session.persona, ttsSpeak);
+      if (remark.createdAt > state.lastCreatedAt) {
+        state.lastCreatedAt = remark.createdAt;
+        fresh.add(remark._id);
+      }
+    }
+    if (!live || muted) return;
+    for (const remark of remarks) {
+      if (remark.role !== "agent" || remark.text.startsWith("⚠️")) continue;
+      const streaming = (remark as { streaming?: boolean }).streaming === true;
+      // While a reply is still streaming, only complete sentences are safe to
+      // read out; the rest arrives with later patches of the same remark.
+      const speakable = streaming ? sentencePrefix(remark.text) : remark.text;
+      const spoken = spokenCharsRef.current.get(remark._id) ?? 0;
+      if (speakable.length > spoken) {
+        const delta = speakable.slice(spoken);
+        spokenCharsRef.current.set(remark._id, speakable.length);
+        if (fresh.has(remark._id) && !streaming) {
+          void speakText(delta, session.persona, ttsSpeak);
+        } else {
+          void enqueueSpeech(delta, session.persona, ttsSpeak);
+        }
+      }
+      if (!streaming && !announcedRef.current.has(remark._id)) {
+        announcedRef.current.add(remark._id);
         // Desktop app: draw a ring on the real screen where the remark points.
         const focus = (remark as { focus?: FocusBox }).focus;
         if (focus) {
@@ -1415,8 +1466,6 @@ function Feed({
             PERSONA_RING[session.persona],
           );
         }
-      }
-      if (remark.role === "agent" && !remark.text.startsWith("⚠️")) {
         notifyBackground(remark.text);
       }
     }

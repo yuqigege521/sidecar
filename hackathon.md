@@ -13,7 +13,7 @@
 - **Auth:** WorkOS
 - **AI models:** gpt-4o-mini (code default in `convex/llm.ts`; the deployment picks the real model through `OPENAI_MODEL`)
 - **Started:** 2026-12-22T21:10:58Z
-- **Last updated:** 2026-12-23T15:20:00Z
+- **Last updated:** 2026-12-23T15:40:00Z
 
 ## Partner evidence
 
@@ -120,3 +120,6 @@ Two small completeness items: (1) **rename a conversation** — the session head
 
 ### 2026-12-23
 Two small things that affect how it feels: (1) push-to-talk transcriptions now go to `ask` with `spoken: true`, so the prompt tells the model the text came from speech and may have ASR slips (the live voice loop already did this; the hold-to-talk path didn't). (2) `replyToUser` now fetches its inputs in parallel with `Promise.all` (history query, memory profile, semantic recall from Supermemory, screen images, latest activity) and `reactToSnapshot` reads the screenshot and the memory block together, so a reply waits for the slowest call instead of for each one in sequence. 116 tests pass; frontend rebuilt and published, backend deployed (`src/App.tsx`, `convex/ai.ts`, `README.md`).
+
+### 2026-12-23
+True streaming replies: `replyToUser` now consumes the model with `streamText` instead of waiting for one `generateText`. The chat JSON example reorders its fields (`searchQuery` first) so the search decision arrives before the reply text; once it reads `searchQuery: null`, `partialJsonString` + `sentencePrefix` (new pure helpers in `convex/parse.ts`, 10 tests) pull each completed sentence out of the partial JSON and the remark row is inserted (`streaming: true`) then patched sentence by sentence (`sidecar.updateAgentRemark`). On completion the final text clears `streaming`, attaches tags/focus; if the model did want a web search, the draft (if any) is deleted and the searched answer arrives as one reply; `sidecar.deleteAgentRemark` handles that. The Feed now tracks spoken characters per remark, reads only complete sentences from a streaming remark, and queues new sentences behind the one playing (`enqueueSpeech` in `src/App.tsx`, `speakText` → `speakNow` + stop-then-speak). 124 tests pass; live check on the deployment showed a reply at 2.7 s with 34 chars (`streaming: true`), 3.0 s with 51 chars, final 81 chars (`streaming: false`) (`convex/ai.ts`, `convex/parse.ts`, `convex/sidecar.ts`, `convex/schema.ts`, `src/App.tsx`, `src/lib/speak.ts`, tests, `README.md`).

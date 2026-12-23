@@ -546,6 +546,67 @@ describe("memory edit + persona switch", () => {
   });
 });
 
+describe("streaming reply patches", () => {
+  it("a streamed reply is inserted as streaming and patched to its final form", async () => {
+    const t = makeT();
+    const userId = await makeUser(t, "dev-stream", "阿泽");
+    const sessionId = await makeSession(t, userId);
+    const remarkId = await t.mutation(internal.sidecar.addAgentRemark, {
+      sessionId,
+      kind: "reply",
+      text: "紧张正常。",
+      tags: [],
+      streaming: true,
+    });
+    let list = await t.query(api.sidecar.listRemarks, { sessionId });
+    expect(list[0].streaming).toBe(true);
+    expect(list[0].text).toBe("紧张正常。");
+
+    await t.mutation(internal.sidecar.updateAgentRemark, {
+      remarkId,
+      text: "紧张正常。我刚帮你查了。",
+    });
+    list = await t.query(api.sidecar.listRemarks, { sessionId });
+    expect(list[0].text).toBe("紧张正常。我刚帮你查了。");
+    expect(list[0].streaming).toBe(true);
+
+    await t.mutation(internal.sidecar.updateAgentRemark, {
+      remarkId,
+      text: "紧张正常。我刚帮你查了。周三上午人不多。",
+      streaming: false,
+      tags: ["联网"],
+      focus: { x: 0.1, y: 0.2, w: 0.3, h: 0.1 },
+    });
+    list = await t.query(api.sidecar.listRemarks, { sessionId });
+    expect(list[0].streaming).toBe(false);
+    expect(list[0].tags).toEqual(["联网"]);
+    expect(list[0].focus).toEqual({ x: 0.1, y: 0.2, w: 0.3, h: 0.1 });
+    // An update with nothing to change is a no-op, not an error.
+    await t.mutation(internal.sidecar.updateAgentRemark, { remarkId });
+    expect((await t.query(api.sidecar.listRemarks, { sessionId }))[0].text).toContain(
+      "周三上午人不多",
+    );
+  });
+
+  it("deleteAgentRemark removes a draft and tolerates a missing id", async () => {
+    const t = makeT();
+    const userId = await makeUser(t, "dev-stream2", "阿泽");
+    const sessionId = await makeSession(t, userId);
+    const remarkId = await t.mutation(internal.sidecar.addAgentRemark, {
+      sessionId,
+      kind: "reply",
+      text: "草稿",
+      tags: [],
+      streaming: true,
+    });
+    await t.mutation(internal.sidecar.deleteAgentRemark, { remarkId });
+    expect(await t.query(api.sidecar.listRemarks, { sessionId })).toEqual([]);
+    await expect(
+      t.mutation(internal.sidecar.deleteAgentRemark, { remarkId }),
+    ).resolves.toBeNull();
+  });
+});
+
 describe("regenerateLastReply", () => {
   it("drops the agent reply after the last user message and keeps earlier history", async () => {
     const t = makeT();
