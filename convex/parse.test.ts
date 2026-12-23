@@ -1,0 +1,177 @@
+import { describe, expect, it } from "vitest";
+import {
+  cleanNullableText,
+  normalizeKind,
+  parseChatOutput,
+  parseRemark,
+  parseSummary,
+  toScore,
+  toTags,
+  tryParseJson,
+} from "./parse";
+
+describe("tryParseJson", () => {
+  it("parses plain JSON", () => {
+    expect(tryParseJson('{"a":1}')).toEqual({ a: 1 });
+  });
+
+  it("strips code fences and surrounding prose", () => {
+    expect(tryParseJson('```json\n{"a":2}\n```')).toEqual({ a: 2 });
+    expect(tryParseJson('好的，结果如下：{"a":3} 希望有帮助')).toEqual({ a: 3 });
+  });
+
+  it("returns null for non-JSON text", () => {
+    expect(tryParseJson("就是一句话，没有花括号")).toBeNull();
+    expect(tryParseJson("{broken json")).toBeNull();
+  });
+});
+
+describe("toScore", () => {
+  it("clamps numbers into 0..10", () => {
+    expect(toScore(7.5)).toBe(7.5);
+    expect(toScore(42)).toBe(10);
+    expect(toScore(-3)).toBe(0);
+  });
+
+  it("extracts a number from strings", () => {
+    expect(toScore("8/10")).toBe(8);
+    expect(toScore("节目效果 6 分")).toBe(6);
+    expect(toScore("没有分数")).toBeUndefined();
+    expect(toScore(null)).toBeUndefined();
+  });
+});
+
+describe("toTags", () => {
+  it("keeps up to 3 clean tags from an array", () => {
+    expect(toTags(["#改bug", " 开会 ", "", 5, "a", "b", "c"])).toEqual([
+      "改bug",
+      "开会",
+      "a",
+    ]);
+  });
+
+  it("splits a string on commas, Chinese commas and whitespace", () => {
+    expect(toTags("#摸鱼, 开会、改bug 吃饭")).toEqual(["摸鱼", "开会", "改bug"]);
+  });
+
+  it("returns [] for other shapes", () => {
+    expect(toTags(undefined)).toEqual([]);
+    expect(toTags(12)).toEqual([]);
+  });
+});
+
+describe("parseRemark", () => {
+  it("reads JSON remarks with score and tags", () => {
+    const parsed = parseRemark(
+      '{"remark":"又一个报错","score":3,"tags":["改bug","端口冲突"]}',
+    );
+    expect(parsed).toEqual({
+      remark: "又一个报错",
+      score: 3,
+      tags: ["改bug", "端口冲突"],
+    });
+  });
+
+  it("accepts reply/text keys as the remark", () => {
+    expect(parseRemark('{"reply":"收到"}').remark).toBe("收到");
+    expect(parseRemark('{"text":"嗯"}').remark).toBe("嗯");
+  });
+
+  it("falls back to plain text when JSON is missing or invalid", () => {
+    const parsed = parseRemark("就这么一句吐槽");
+    expect(parsed.remark).toBe("就这么一句吐槽");
+    expect(parsed.score).toBeUndefined();
+    expect(parsed.tags).toEqual([]);
+  });
+
+  it("falls back when the remark is empty", () => {
+    expect(parseRemark("   ").remark).toBe("（模型这次没说出话来）");
+  });
+});
+
+describe("parseChatOutput", () => {
+  it("parses a full reply object", () => {
+    const out = parseChatOutput(
+      JSON.stringify({
+        reply: "考驾照加油",
+        searchQuery: "最新 AI 新闻",
+        memories: [
+          { text: "用户下个月考驾照", kind: "event" },
+          { text: "用户喜欢 AI", kind: "preference" },
+          "用户爱玩游戏",
+          { text: "", kind: "fact" },
+        ],
+        followUp: "驾照考得怎么样？",
+      }),
+    );
+    expect(out.reply).toBe("考驾照加油");
+    expect(out.searchQuery).toBe("最新 AI 新闻");
+    expect(out.followUp).toBe("驾照考得怎么样？");
+    expect(out.memories).toEqual([
+      { text: "用户下个月考驾照", kind: "event" },
+      { text: "用户喜欢 AI", kind: "preference" },
+      { text: "用户爱玩游戏", kind: "fact" },
+    ]);
+  });
+
+  it("treats null-ish values as null", () => {
+    const out = parseChatOutput(
+      '{"reply":"在","searchQuery":"null","followUp":null}',
+    );
+    expect(out.searchQuery).toBeNull();
+    expect(out.followUp).toBeNull();
+  });
+
+  it("normalizes unknown memory kinds to fact", () => {
+    const out = parseChatOutput(
+      '{"reply":"嗯","memories":[{"text":"x","kind":"weird"}]}',
+    );
+    expect(out.memories).toEqual([{ text: "x", kind: "fact" }]);
+  });
+
+  it("caps memories at 5 and trims them to 200 chars", () => {
+    const long = "长".repeat(300);
+    const memories = Array.from({ length: 8 }, (_, i) => ({ text: `m${i} ${long}` }));
+    const out = parseChatOutput(JSON.stringify({ reply: "好", memories }));
+    expect(out.memories).toHaveLength(5);
+    expect(out.memories[0].text.length).toBe(200);
+  });
+
+  it("falls back to plain text", () => {
+    const out = parseChatOutput("纯文本回复");
+    expect(out.reply).toBe("纯文本回复");
+    expect(out.memories).toEqual([]);
+    expect(out.searchQuery).toBeNull();
+  });
+});
+
+describe("parseSummary", () => {
+  it("formats a scorecard with bullets and advice", () => {
+    const s = parseSummary(
+      JSON.stringify({
+        headline: "摸鱼大师",
+        highlights: ["看了三屏报错", "没改一行代码"],
+        advice: "先修端口冲突",
+        overallScore: 6,
+      }),
+    );
+    expect(s.text).toBe("摸鱼大师\n• 看了三屏报错\n• 没改一行代码\n建议：先修端口冲突");
+    expect(s.score).toBe(6);
+  });
+
+  it("falls back to plain text", () => {
+    expect(parseSummary("今天就到这").text).toBe("今天就到这");
+    expect(parseSummary("").text).toBe("这场就这么结束了。");
+  });
+});
+
+describe("small helpers", () => {
+  it("normalizeKind and cleanNullableText", () => {
+    expect(normalizeKind("event")).toBe("event");
+    expect(normalizeKind("preference")).toBe("preference");
+    expect(normalizeKind("nope")).toBe("fact");
+    expect(cleanNullableText(" null ")).toBeNull();
+    expect(cleanNullableText("  hello ")).toBe("hello");
+    expect(cleanNullableText(3)).toBeNull();
+  });
+});

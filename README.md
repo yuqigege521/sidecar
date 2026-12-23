@@ -37,7 +37,10 @@ Built for **Build Break** (https://buildbreak.sh) with **Convex**, **AssemblyAI*
 | Web search for chat + proactive topics | **Firecrawl** (`convex/web.ts`) |
 | Long-term memory (profile + writes) | **Supermemory** (`convex/supermemory.ts`) |
 | Chat + vision model | Any OpenAI-compatible endpoint (`convex/llm.ts`), e.g. Nebius Token Factory |
+| User accounts and sign-in | **WorkOS AuthKit** (`convex/auth.config.ts`, `src/main.tsx`, `@convex-dev/workos`) |
 | Frontend | React 19 + Vite + Tailwind v4 (`src/App.tsx`), served by Convex HTTP actions (`convex/http.ts`, `convex/site.ts`) |
+| Desktop shell | **Electron** tray app loading the same web app (`electron/main.cjs`, `electron/preload.cjs`) |
+| Tests | vitest + convex-test (`npm test`) |
 
 ### Convex features used
 
@@ -58,11 +61,21 @@ convex/
   voice.ts           AssemblyAI streaming token + one-shot transcription
   tts.ts             AssemblyAI text-to-speech action (voice/language, wav, cached)
   ttsStore.ts        ttsClips cache table helpers
-  http.ts, site.ts   serve the built frontend from *.convex.site
+  parse.ts           tolerant parsing of model JSON output (unit tested)
+  auth.config.ts     WorkOS AuthKit JWT validation
+  users.ts           sign-in (WorkOS identity or device nickname), proactive settings
+  http.ts, site.ts   serve the built frontend from *.convex.site (incl. /callback)
   convex.config.ts   agent component + declared env vars
 src/
-  App.tsx            login, landing, voice/chat/screen panels, memories
+  App.tsx            sign-in gate, landing, voice/chat/screen panels, memories
+  main.tsx           ConvexProviderWithAuthKit + AuthKitProvider when WorkOS is on
   index.css          design system
+  lib/voice.ts       voice style/engine prefs + AssemblyAI voice catalog (unit tested)
+  lib/audio.ts       mic audio downsampling to 16 kHz PCM (unit tested)
+  lib/desktop.ts     Electron preload bridge types/helpers
+electron/
+  main.cjs           tray, global hotkey, desktopCapturer screen capture
+  preload.cjs        window.sidecarDesktop bridge
 scripts/
   publish-site.mjs   upload dist/ to Convex storage so the live URL updates
 hackathon.md         Build Break build log
@@ -80,8 +93,15 @@ Set these on the Convex deployment (dashboard → Settings → Environment Varia
 | `ASSEMBLYAI_API_KEY` | AssemblyAI key for realtime streaming + one-shot transcription |
 | `FIRECRAWL_API_KEY` | Firecrawl key for `/v2/search` |
 | `SUPERMEMORY_API_KEY` | Supermemory key (optional — the app falls back to local memories without it) |
+| `WORKOS_CLIENT_ID` | WorkOS AuthKit client id — validates sign-in tokens (`convex/auth.config.ts`) |
+| `WORKOS_API_KEY` | WorkOS API key — used by the Convex CLI to configure redirect URIs / CORS from `convex.json` |
 
-`.env.local` is where the Convex CLI writes `CONVEX_DEPLOYMENT`, `VITE_CONVEX_URL` and `VITE_CONVEX_SITE_URL`. It is git-ignored.
+`.env.local` is where the Convex CLI writes `CONVEX_DEPLOYMENT`, `VITE_CONVEX_URL` and `VITE_CONVEX_SITE_URL`; the Vite build also reads `VITE_WORKOS_CLIENT_ID` and `VITE_WORKOS_REDIRECT_URI` from it to turn on the WorkOS sign-in gate. It is git-ignored.
+
+## Sign-in modes
+
+- **WorkOS AuthKit** (when `VITE_WORKOS_CLIENT_ID` is set at build time): the gate shows a “使用 WorkOS 登录” button that redirects to the hosted AuthKit login; Convex validates the JWT (`convex/auth.config.ts`), `users.loginWithWorkos` creates/matches a user row keyed by the WorkOS user id, and `users.me` returns it. Sign out is in the header.
+- **Device nickname** (fallback when WorkOS is not configured): the original “我该怎么称呼你？” form, stored per browser via localStorage + `users.login`.
 
 ## Develop locally
 
@@ -110,6 +130,28 @@ Frontend (served at `https://<deployment>.convex.site`):
 npm run build
 npm run publish-site
 ```
+
+## Tests
+
+```sh
+npm test             # vitest run: convex (convex-test) + frontend (jsdom)
+```
+
+- `convex/*.test.ts` — schema/query/mutation logic on the in-memory Convex backend (users, WorkOS identity mapping, memories dedupe, topics, sessions, remarks, deleteSession cleanup, site files, TTS cache) plus the model-output parsers.
+- `src/lib/*.test.ts` — voice preference storage/migration, 16 kHz audio downsampling, voice catalogs.
+
+## Desktop app (Electron)
+
+```sh
+npm run electron         # loads the live convex.site app
+npm run electron:dev     # loads http://127.0.0.1:5173 (run `npx vite` first)
+npm run electron:smoke   # load + capture one frame + exit
+npm run electron:dist    # build a portable Windows exe into release/
+```
+
+- Tray icon: show/hide, “让它看一眼屏幕”, open web version, quit; closing the window keeps it in the tray.
+- Global hotkeys: `Ctrl+Shift+Space` captures the primary screen (via `desktopCapturer`, no browser picker) and sends it to the agent; `Ctrl+Shift+M` toggles the window.
+- In Electron the ScreenPanel detects `window.sidecarDesktop` and shows a 桌面模式 badge; the auto cadence works without sharing first.
 
 ## Build Break log
 

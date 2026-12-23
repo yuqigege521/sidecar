@@ -48,6 +48,13 @@ http.route({
   handler: serveIndex,
 });
 
+// WorkOS AuthKit redirects back here after sign-in; the SPA handles the code.
+http.route({
+  path: "/callback",
+  method: "GET",
+  handler: serveIndex,
+});
+
 http.route({
   path: "/convex.svg",
   method: "GET",

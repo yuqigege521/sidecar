@@ -16,6 +16,8 @@ const app = defineApp({
     FIRECRAWL_API_KEY: v.optional(v.string()),
     // Long-term user memory (profile + semantic search).
     SUPERMEMORY_API_KEY: v.optional(v.string()),
+    // WorkOS AuthKit: client id used by auth.config.ts to validate sign-in tokens.
+    WORKOS_CLIENT_ID: v.optional(v.string()),
   },
 });
 

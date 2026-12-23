@@ -42,6 +42,58 @@ export const getByDevice = query({
       .first(),
 });
 
+/**
+ * WorkOS AuthKit sign-in: find or create the user for the signed-in WorkOS
+ * identity. The identity is verified by Convex from the JWT (`ctx.auth`), so a
+ * client can never claim someone else's account. Returns the user's id.
+ */
+export const loginWithWorkos = mutation({
+  args: { nickname: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) throw new Error("请先登录");
+    const subject = identity.subject;
+    const provided = args.nickname?.trim().slice(0, 24);
+    const now = Date.now();
+    const existing = await ctx.db
+      .query("users")
+      .withIndex("by_workos", (q) => q.eq("workosId", subject))
+      .first();
+    if (existing) {
+      await ctx.db.patch(existing._id, {
+        ...(provided ? { nickname: provided } : {}),
+        lastSeenAt: now,
+      });
+      return existing._id;
+    }
+    const fallback =
+      (identity.name?.trim() || identity.email?.split("@")[0] || "朋友").slice(0, 24) ||
+      "朋友";
+    return await ctx.db.insert("users", {
+      deviceId: `workos:${subject}`,
+      workosId: subject,
+      nickname: provided || fallback,
+      proactiveEnabled: true,
+      proactiveCadenceMinutes: 45,
+      createdAt: now,
+      lastSeenAt: now,
+    });
+  },
+});
+
+/** The signed-in user (WorkOS mode); null when signed out or not yet created. */
+export const me = query({
+  args: {},
+  handler: async (ctx) => {
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) return null;
+    return await ctx.db
+      .query("users")
+      .withIndex("by_workos", (q) => q.eq("workosId", identity.subject))
+      .first();
+  },
+});
+
 export const getInternal = internalQuery({
   args: { userId: v.id("users") },
   handler: async (ctx, args) => await ctx.db.get(args.userId),

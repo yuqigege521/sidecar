@@ -26,3 +26,7 @@ dist-ssr
 # Convex local state
 .convex/
 
+
+# Electron build output
+release/
+

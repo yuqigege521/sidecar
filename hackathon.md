@@ -8,16 +8,17 @@
 - **Frontend:** Convex static hosting
 - **Convex deployment:** https://outgoing-mouse-31.convex.cloud
 - **Components:** @convex-dev/agent
-- **Partner stack:** convex, firecrawl, assemblyai, supermemory
+- **Partner stack:** convex, workos, firecrawl, assemblyai, supermemory
 - **Convex features:** schema, tables, indexes, queries, mutations, actions, HTTP actions, file storage, scheduled functions, crons, full-text search, realtime queries
-- **Auth:** none
+- **Auth:** WorkOS
 - **AI models:** gpt-4o-mini (code default in `convex/llm.ts`; the deployment picks the real model through `OPENAI_MODEL`)
 - **Started:** 2026-12-22T21:10:58Z
-- **Last updated:** 2026-12-22T23:55:43Z
+- **Last updated:** 2026-12-23T00:31:07Z
 
 ## Partner evidence
 
 - **Convex:** schema, queries, mutations, actions, HTTP actions serving the built frontend, file storage for screenshots, voice clips and site files, scheduled follow-ups, proactive cron, full-text search, realtime feed, agent component (`convex/schema.ts`, `convex/sidecar.ts`, `convex/ai.ts`, `convex/proactive.ts`, `convex/crons.ts`, `convex/convex.config.ts`, `convex/http.ts`, `convex/site.ts`, `src/App.tsx`)
+- **WorkOS:** AuthKit sign-in: the gate redirects to the hosted AuthKit login, Convex validates the JWT via `convex/auth.config.ts`, `loginWithWorkos` / `me` map the WorkOS identity to a user row (`convex/auth.config.ts`, `convex/users.ts`, `convex.json`, `src/main.tsx`, `src/App.tsx`)
 - **Firecrawl:** web search for chat research and proactive topic material (`convex/web.ts`, `convex/ai.ts`, `convex/proactive.ts`)
 - **AssemblyAI:** realtime streaming transcription over the v3 WebSocket with temporary tokens for voice chat, one-shot push-to-talk transcription, and text-to-speech for spoken replies (`convex/voice.ts`, `convex/tts.ts`, `convex/ttsStore.ts`, `src/App.tsx`)
 - **Supermemory:** user profile and memory writes through the namespace API, key configured on the deployment (`convex/supermemory.ts`, `convex/ai.ts`, `convex/proactive.ts`)
@@ -50,3 +51,12 @@ Switched spoken replies to AssemblyAI Text-to-Speech (the browser voice stays as
 
 ### 2026-12-22
 Phone-width polish: at 390 px the orb hero and the four persona orbs overflowed the page (scrollWidth 443) and the orb row was cropped on the login screen; the feed header pills squeezed onto two lines and the 选择屏幕 button wrapped. Added a `useIsNarrow` hook so the hero shows three orbs (56/104/60) and the persona picker shrinks (96/58/42) below 640 px, made the feed header wrap cleanly with nowrap pills and a `min(20rem, 100vw − 2.5rem)` popover, and kept small buttons on one line. Re-measured on the live URL: landing and session scrollWidth both 390 = viewport, zero console errors; README now shows the mobile screenshots (`src/App.tsx`, `docs/screenshots/mobile-landing.png`, `docs/screenshots/mobile-session.png`, `README.md`).
+
+### 2026-12-23
+Added the first automated tests: vitest with two projects — `convex` (edge-runtime) runs convex-test against the schema for users, memories dedupe, topics, sessions, remarks, deleteSession cleanup, site files, the TTS clip cache and the WorkOS user mutations; `frontend` (jsdom) covers the tolerant model-output parsers, the audio downsampler and the voice-preference storage (including migration of old saves). 49 tests, all passing. Pulled the pure helpers out of `convex/ai.ts` and `src/App.tsx` into `convex/parse.ts` and `src/lib/{voice,audio}.ts` so both can be tested without Convex or a browser (`convex/parse.ts`, `convex/parse.test.ts`, `convex/sidecar.test.ts`, `src/lib/voice.ts`, `src/lib/audio.ts`, `src/lib/*.test.ts`, `vitest.config.ts`, `package.json`).
+
+### 2026-12-23
+Added an Electron desktop shell that loads the same live web app and connects to the same Convex deployment: tray icon with show/hide, capture-now and quit, a global Ctrl+Shift+Space hotkey that grabs the primary screen via `desktopCapturer` (no browser screen picker) and pushes it to the page, and a preload bridge (`window.sidecarDesktop`) the ScreenPanel uses to upload and comment on the capture. When the desktop bridge is present the screen panel shows a 桌面模式 badge and the auto cadence works without first sharing. Smoke-tested: window loads the live URL, capture returns a JPEG (`electron/main.cjs`, `electron/preload.cjs`, `electron/icon.png`, `src/lib/desktop.ts`, `src/App.tsx`, `package.json`).
+
+### 2026-12-23
+Turned on WorkOS AuthKit sign-in: `convex/auth.config.ts` validates AuthKit JWTs, `convex/users.ts` gained `loginWithWorkos` / `me` (one user row per WorkOS identity, keyed by `workosId`), the app wraps `ConvexProviderWithAuthKit` + `AuthKitProvider` in `src/main.tsx` and shows a WorkOS sign-in gate instead of the nickname form when `VITE_WORKOS_CLIENT_ID` is present (device sign-in stays as the fallback), `/callback` is routed for the AuthKit redirect, and `convex.json` registers the redirect URIs / homepage / CORS so the deploy configures the WorkOS environment. Verified live: the gate appears, clicking it redirects to the hosted AuthKit login with our client id, and `/callback` serves the app (`convex/auth.config.ts`, `convex/users.ts`, `convex/schema.ts`, `convex/http.ts`, `convex.json`, `src/main.tsx`, `src/App.tsx`, `src/lib/desktop.ts`).

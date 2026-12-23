@@ -1,0 +1,313 @@
+/// <reference types="vite/client" />
+import { convexTest } from "convex-test";
+import { describe, expect, it } from "vitest";
+import { api, internal } from "./_generated/api";
+import schema from "./schema";
+import type { Id } from "./_generated/dataModel";
+
+// Only the modules that don't need Node.js runtime APIs are loaded; the
+// "use node" action files (ai, voice, web, supermemory, tts, proactive) call
+// external services and are exercised by the end-to-end checks instead.
+const modules = import.meta.glob([
+  "./**/*.ts",
+  "!./**/*.test.ts",
+  "!./ai.ts",
+  "!./voice.ts",
+  "!./web.ts",
+  "!./supermemory.ts",
+  "!./tts.ts",
+  "!./proactive.ts",
+  "!./llm.ts",
+  "!./parse.ts",
+  "!./auth.config.ts",
+]);
+
+async function makeUser(t: ReturnType<typeof convexTest>, device: string, nickname: string) {
+  return await t.mutation(api.users.login, { deviceId: device, nickname });
+}
+
+async function makeSession(
+  t: ReturnType<typeof convexTest>,
+  userId: Id<"users"> | undefined,
+  status: "live" | "ended" = "live",
+) {
+  return await t.run(async (ctx) =>
+    ctx.db.insert("sessions", {
+      title: "测试会话",
+      persona: "friend",
+      status,
+      threadId: `thread-${Math.random().toString(36).slice(2)}`,
+      startedAt: Date.now(),
+      ...(userId ? { userId } : {}),
+    }),
+  );
+}
+
+describe("users", () => {
+  it("loginWithWorkos creates one user per WorkOS identity and is idempotent", async () => {
+    const t = convexTest(schema, modules);
+    const alice = t.withIdentity({
+      subject: "user_01ALICE",
+      name: "Alice Wang",
+      email: "alice@example.com",
+    });
+    const first = await alice.mutation(api.users.loginWithWorkos, {});
+    const second = await alice.mutation(api.users.loginWithWorkos, {});
+    expect(second).toBe(first);
+    const me = await alice.query(api.users.me, {});
+    expect(me?.nickname).toBe("Alice Wang");
+    expect(me?.workosId).toBe("user_01ALICE");
+    expect(me?.proactiveEnabled).toBe(true);
+    // Another identity gets its own user row.
+    const bob = t.withIdentity({ subject: "user_01BOB", email: "bob@example.com" });
+    const bobId = await bob.mutation(api.users.loginWithWorkos, {});
+    expect(bobId).not.toBe(first);
+    expect((await bob.query(api.users.me, {}))?.nickname).toBe("bob");
+  });
+
+  it("loginWithWorkos requires a signed-in identity and respects a nickname", async () => {
+    const t = convexTest(schema, modules);
+    await expect(t.mutation(api.users.loginWithWorkos, {})).rejects.toThrow(/请先登录/);
+    expect(await t.query(api.users.me, {})).toBeNull();
+    const alice = t.withIdentity({ subject: "user_01ALICE", name: "Alice" });
+    await alice.mutation(api.users.loginWithWorkos, { nickname: "阿泽" });
+    expect((await alice.query(api.users.me, {}))?.nickname).toBe("阿泽");
+  });
+
+  it("login is idempotent per device and updates the nickname", async () => {
+    const t = convexTest(schema, modules);
+    const first = await makeUser(t, "dev-a", "阿泽");
+    const again = await makeUser(t, "dev-a", "泽泽");
+    expect(again).toBe(first);
+    const user = await t.query(api.users.getByDevice, { deviceId: "dev-a" });
+    expect(user?.nickname).toBe("泽泽");
+    expect(user?.proactiveEnabled).toBe(true);
+    expect(user?.proactiveCadenceMinutes).toBe(45);
+  });
+
+  it("login creates separate users for separate devices and defaults blank names", async () => {
+    const t = convexTest(schema, modules);
+    const a = await makeUser(t, "dev-a", "A");
+    const b = await makeUser(t, "dev-b", "   ");
+    expect(a).not.toBe(b);
+    const userB = await t.query(api.users.getByDevice, { deviceId: "dev-b" });
+    expect(userB?.nickname).toBe("朋友");
+  });
+
+  it("login rejects an empty device id", async () => {
+    const t = convexTest(schema, modules);
+    await expect(
+      t.mutation(api.users.login, { deviceId: "  ", nickname: "x" }),
+    ).rejects.toThrow(/设备标识/);
+  });
+
+  it("setProactive toggles and clamps the cadence to 5..240 minutes", async () => {
+    const t = convexTest(schema, modules);
+    const userId = await makeUser(t, "dev-a", "阿泽");
+    await t.mutation(api.users.setProactive, {
+      userId,
+      enabled: false,
+      cadenceMinutes: 1,
+    });
+    let user = await t.query(api.users.getByDevice, { deviceId: "dev-a" });
+    expect(user?.proactiveEnabled).toBe(false);
+    expect(user?.proactiveCadenceMinutes).toBe(5);
+
+    await t.mutation(api.users.setProactive, {
+      userId,
+      enabled: true,
+      cadenceMinutes: 9999,
+    });
+    user = await t.query(api.users.getByDevice, { deviceId: "dev-a" });
+    expect(user?.proactiveEnabled).toBe(true);
+    expect(user?.proactiveCadenceMinutes).toBe(240);
+  });
+});
+
+describe("memories", () => {
+  it("saveMemories skips duplicates, blanks and trims long text", async () => {
+    const t = convexTest(schema, modules);
+    const userId = await makeUser(t, "dev-a", "阿泽");
+    const long = "长".repeat(300);
+    const inserted = await t.mutation(internal.sidecar.saveMemories, {
+      userId,
+      items: [
+        { text: "用户喜欢 AI", kind: "preference" },
+        { text: "用户喜欢 AI", kind: "preference" },
+        { text: "   ", kind: "fact" },
+        { text: long, kind: "event" },
+      ],
+    });
+    expect(inserted).toHaveLength(2);
+    expect(inserted[1].length).toBe(200);
+
+    const again = await t.mutation(internal.sidecar.saveMemories, {
+      userId,
+      items: [{ text: "用户喜欢 AI", kind: "preference" }],
+    });
+    expect(again).toEqual([]);
+
+    const list = await t.query(api.sidecar.listMemories, { userId });
+    expect(list).toHaveLength(2);
+  });
+
+  it("deleteMemory removes only that memory", async () => {
+    const t = convexTest(schema, modules);
+    const userId = await makeUser(t, "dev-a", "阿泽");
+    await t.mutation(internal.sidecar.saveMemories, {
+      userId,
+      items: [
+        { text: "一", kind: "fact" },
+        { text: "二", kind: "fact" },
+      ],
+    });
+    const list = await t.query(api.sidecar.listMemories, { userId });
+    await t.mutation(api.sidecar.deleteMemory, { memoryId: list[0]._id });
+    const after = await t.query(api.sidecar.listMemories, { userId });
+    expect(after.map((m) => m.text)).toEqual(["一"]);
+  });
+
+  it("memories are scoped to their user", async () => {
+    const t = convexTest(schema, modules);
+    const a = await makeUser(t, "dev-a", "A");
+    const b = await makeUser(t, "dev-b", "B");
+    await t.mutation(internal.sidecar.saveMemories, {
+      userId: a,
+      items: [{ text: "A 的事", kind: "fact" }],
+    });
+    expect(await t.query(api.sidecar.listMemories, { userId: b })).toEqual([]);
+  });
+});
+
+describe("topics", () => {
+  it("createTopic starts pending; setTopicStatus moves it out of the pending list", async () => {
+    const t = convexTest(schema, modules);
+    const userId = await makeUser(t, "dev-a", "阿泽");
+    const topicId = await t.mutation(internal.sidecar.createTopic, {
+      userId,
+      title: "驾照考得怎么样",
+      seed: "驾照考得怎么样？",
+    });
+    let pending = await t.query(internal.sidecar.listPendingTopicsInternal, { userId });
+    expect(pending.map((x) => x._id)).toEqual([topicId]);
+
+    await t.mutation(internal.sidecar.setTopicStatus, { topicId, status: "used" });
+    pending = await t.query(internal.sidecar.listPendingTopicsInternal, { userId });
+    expect(pending).toEqual([]);
+    const topic = await t.query(internal.sidecar.getTopicInternal, { topicId });
+    expect(topic?.status).toBe("used");
+  });
+});
+
+describe("sessions and remarks", () => {
+  it("listSessions returns newest first and can filter by user", async () => {
+    const t = convexTest(schema, modules);
+    const a = await makeUser(t, "dev-a", "A");
+    const b = await makeUser(t, "dev-b", "B");
+    const s1 = await makeSession(t, a);
+    const s2 = await makeSession(t, b);
+    const all = await t.query(api.sidecar.listSessions, {});
+    expect(all).toHaveLength(2);
+    const onlyA = await t.query(api.sidecar.listSessions, { userId: a });
+    expect(onlyA.map((s) => s._id)).toEqual([s1]);
+    expect(onlyA.some((s) => s._id === s2)).toBe(false);
+  });
+
+  it("getLatestLiveSessionInternal skips ended sessions", async () => {
+    const t = convexTest(schema, modules);
+    const userId = await makeUser(t, "dev-a", "A");
+    await makeSession(t, userId, "ended");
+    expect(
+      await t.query(internal.sidecar.getLatestLiveSessionInternal, { userId }),
+    ).toBeNull();
+    const live = await makeSession(t, userId, "live");
+    const found = await t.query(internal.sidecar.getLatestLiveSessionInternal, { userId });
+    expect(found?._id).toBe(live);
+  });
+
+  it("remarks come back oldest first and deleteSession cleans everything up", async () => {
+    const t = convexTest(schema, modules);
+    const userId = await makeUser(t, "dev-a", "A");
+    const sessionId = await makeSession(t, userId);
+    await t.mutation(internal.sidecar.addUserRemark, {
+      sessionId,
+      text: "第一条",
+    });
+    await t.mutation(internal.sidecar.addAgentRemark, {
+      sessionId,
+      kind: "reply",
+      text: "第二条",
+      tags: ["联网"],
+    });
+    const remarks = await t.query(api.sidecar.listRemarks, { sessionId });
+    expect(remarks.map((r) => r.text)).toEqual(["第一条", "第二条"]);
+    expect(remarks[0].role).toBe("user");
+    expect(remarks[1].tags).toEqual(["联网"]);
+
+    const storageId = await t.run(async (ctx) =>
+      ctx.storage.store(new Blob(["fake-jpeg"], { type: "image/jpeg" })),
+    );
+    await t.run(async (ctx) =>
+      ctx.db.insert("snapshots", {
+        sessionId,
+        storageId,
+        takenAt: Date.now(),
+      }),
+    );
+    const snapshots = await t.query(api.sidecar.listSnapshots, { sessionId });
+    expect(snapshots).toHaveLength(1);
+    expect(snapshots[0].url).toBeTruthy();
+
+    await t.mutation(api.sidecar.deleteSession, { sessionId });
+    expect(await t.query(api.sidecar.listRemarks, { sessionId })).toEqual([]);
+    expect(await t.query(api.sidecar.listSnapshots, { sessionId })).toEqual([]);
+    expect(await t.query(api.sidecar.getSession, { sessionId })).toBeNull();
+    const blob = await t.run(async (ctx) => ctx.storage.get(storageId));
+    expect(blob).toBeNull();
+  });
+});
+
+describe("site files", () => {
+  it("registerFile replaces a path and removeFile deletes the blob", async () => {
+    const t = convexTest(schema, modules);
+    const store = (text: string) =>
+      t.run(async (ctx) =>
+        ctx.storage.store(new Blob([text], { type: "text/html" })),
+      );
+    const first = await store("v1");
+    await t.mutation(api.site.registerFile, { path: "/index.html", storageId: first });
+    const second = await store("v2");
+    await t.mutation(api.site.registerFile, { path: "index.html", storageId: second });
+
+    const files = await t.query(api.site.listFiles, {});
+    expect(files).toHaveLength(1);
+    expect(files[0].path).toBe("/index.html");
+    expect(files[0].contentType).toBe("text/html; charset=utf-8");
+    expect(await t.run(async (ctx) => ctx.storage.get(first))).toBeNull();
+
+    await t.mutation(api.site.removeFile, { fileId: files[0]._id });
+    expect(await t.query(api.site.listFiles, {})).toEqual([]);
+    expect(await t.run(async (ctx) => ctx.storage.get(second))).toBeNull();
+  });
+});
+
+describe("tts clip cache", () => {
+  it("saveClip replaces the blob for the same key", async () => {
+    const t = convexTest(schema, modules);
+    const store = (text: string) =>
+      t.run(async (ctx) =>
+        ctx.storage.store(new Blob([text], { type: "audio/wav" })),
+      );
+    const a = await store("clip-a");
+    await t.mutation(internal.ttsStore.saveClip, { key: "v|chinese|你好", storageId: a });
+    const hit = await t.query(internal.ttsStore.getClip, { key: "v|chinese|你好" });
+    expect(hit?.storageId).toBe(a);
+
+    const b = await store("clip-b");
+    await t.mutation(internal.ttsStore.saveClip, { key: "v|chinese|你好", storageId: b });
+    const hit2 = await t.query(internal.ttsStore.getClip, { key: "v|chinese|你好" });
+    expect(hit2?.storageId).toBe(b);
+    expect(await t.run(async (ctx) => ctx.storage.get(a))).toBeNull();
+    expect(await t.query(internal.ttsStore.getClip, { key: "other" })).toBeNull();
+  });
+});

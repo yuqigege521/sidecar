@@ -1,0 +1,22 @@
+{
+  "$schema": "./node_modules/convex/schemas/convex.schema.json",
+  "authKit": {
+    "dev": {
+      "configure": {
+        "redirectUris": [
+          "https://outgoing-mouse-31.convex.site/callback",
+          "http://localhost:5173/callback"
+        ],
+        "appHomepageUrl": "https://outgoing-mouse-31.convex.site",
+        "corsOrigins": [
+          "https://outgoing-mouse-31.convex.site",
+          "http://localhost:5173"
+        ]
+      },
+      "localEnvVars": {
+        "VITE_WORKOS_CLIENT_ID": "${authEnv.WORKOS_CLIENT_ID}",
+        "VITE_WORKOS_REDIRECT_URI": "https://outgoing-mouse-31.convex.site/callback"
+      }
+    }
+  }
+}

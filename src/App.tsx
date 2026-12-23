@@ -1,7 +1,18 @@
 import { useEffect, useRef, useState } from "react";
-import { useAction, useMutation, useQuery } from "convex/react";
+import { useAction, useConvexAuth, useMutation, useQuery } from "convex/react";
+import { useAuth } from "@workos-inc/authkit-react";
 import { api } from "../convex/_generated/api";
 import type { Doc, Id } from "../convex/_generated/dataModel";
+import { downsampleToInt16 } from "./lib/audio";
+import { dataUrlToBlob, getDesktopBridge, type DesktopBridge } from "./lib/desktop";
+import {
+  AAI_VOICES,
+  VOICE_STYLES,
+  availableVoices,
+  getVoicePrefs,
+  saveVoicePrefs,
+  type VoicePrefs,
+} from "./lib/voice";
 
 const PERSONAS = [
   { id: "friend", label: "老友", desc: "聊心事、陪玩、什么都能聊" },
@@ -38,102 +49,6 @@ const CADENCES = [
   { label: "偶尔", seconds: 15 },
   { label: "话痨", seconds: 5 },
 ] as const;
-
-/* ---------- spoken voice: AssemblyAI TTS + browser speech synthesis ---------- */
-
-const VOICE_STYLES = [
-  { id: "natural", label: "自然", rate: 1.02, pitchOffset: 0 },
-  { id: "low", label: "低沉", rate: 0.94, pitchOffset: -0.22 },
-  { id: "bright", label: "清亮", rate: 1.08, pitchOffset: 0.22 },
-  { id: "fast", label: "连珠炮", rate: 1.2, pitchOffset: 0.05 },
-] as const;
-
-type VoiceStyleId = (typeof VOICE_STYLES)[number]["id"];
-
-type VoiceEngine = "assemblyai" | "browser";
-
-/** AssemblyAI Text-to-Speech voices (slugs from assemblyai.com/docs/tts/voices). */
-const AAI_VOICES = [
-  { id: "aai-hongbin", label: "Hongbin · 普通话男声", lang: "chinese" },
-  { id: "aai-heitung", label: "Hei-tung · 粤语女声", lang: "cantonese" },
-  { id: "aai-selena", label: "Selena · 英语女声（清亮）", lang: "chinese" },
-  { id: "aai-charlotte", label: "Charlotte · 英语女声（成熟）", lang: "chinese" },
-  { id: "aai-montgomery", label: "Montgomery · 英语男声（低沉）", lang: "chinese" },
-  { id: "aai-wallace", label: "Wallace · 英语男声（高音）", lang: "chinese" },
-  { id: "aai-arno", label: "Arno · 英语男声（沙哑）", lang: "chinese" },
-  { id: "aai-darla", label: "Darla · 英语女声（温暖）", lang: "chinese" },
-] as const;
-
-type VoicePrefs = {
-  engine: VoiceEngine;
-  voiceURI: string;
-  aaiVoice: string;
-  style: VoiceStyleId;
-};
-
-const DEFAULT_PREFS: VoicePrefs = {
-  engine: "assemblyai",
-  voiceURI: "",
-  aaiVoice: "aai-hongbin",
-  style: "natural",
-};
-
-function loadVoicePrefs(): VoicePrefs {
-  try {
-    const raw = localStorage.getItem("sidecar_voice");
-    if (raw) {
-      const parsed = JSON.parse(raw) as Partial<VoicePrefs>;
-      const style = VOICE_STYLES.some((s) => s.id === parsed.style)
-        ? (parsed.style as VoiceStyleId)
-        : "natural";
-      // Older saves were browser-only ({voiceURI, style}): keep that choice.
-      const engine: VoiceEngine =
-        parsed.engine === "browser" || parsed.engine === "assemblyai"
-          ? parsed.engine
-          : parsed.voiceURI
-            ? "browser"
-            : DEFAULT_PREFS.engine;
-      const aaiVoice = AAI_VOICES.some((v) => v.id === parsed.aaiVoice)
-        ? (parsed.aaiVoice as string)
-        : DEFAULT_PREFS.aaiVoice;
-      return {
-        engine,
-        voiceURI: typeof parsed.voiceURI === "string" ? parsed.voiceURI : "",
-        aaiVoice,
-        style,
-      };
-    }
-  } catch {
-    // ignore storage failures
-  }
-  return { ...DEFAULT_PREFS };
-}
-
-let voicePrefs: VoicePrefs = loadVoicePrefs();
-
-function saveVoicePrefs(next: VoicePrefs) {
-  voicePrefs = next;
-  try {
-    localStorage.setItem("sidecar_voice", JSON.stringify(next));
-  } catch {
-    // ignore storage failures
-  }
-}
-
-/** Voices the browser can speak in; Chinese first, then everything else. */
-function availableVoices(): SpeechSynthesisVoice[] {
-  if (typeof window === "undefined" || !("speechSynthesis" in window)) {
-    return [];
-  }
-  const voices = window.speechSynthesis.getVoices();
-  const zh = voices.filter((v) => v.lang.toLowerCase().startsWith("zh"));
-  const rest = voices.filter(
-    (v) =>
-      !v.lang.toLowerCase().startsWith("zh") &&
-      (v.lang.toLowerCase().startsWith("en") || v.default),
-  );
-  return [...zh, ...rest];
-}
 
 const FEATURES = ["语音实时对话", "屏幕感知", "长期记忆", "主动找话题", "联网搜索"];
 
@@ -211,11 +126,11 @@ async function speakText(text: string, persona: PersonaId, tts?: TtsSpeak) {
   stopSpeaking();
   const seq = speakSeq;
   const style =
-    VOICE_STYLES.find((s) => s.id === voicePrefs.style) ?? VOICE_STYLES[0];
+    VOICE_STYLES.find((s) => s.id === getVoicePrefs().style) ?? VOICE_STYLES[0];
 
-  if (voicePrefs.engine === "assemblyai" && tts) {
+  if (getVoicePrefs().engine === "assemblyai" && tts) {
     const voice =
-      AAI_VOICES.find((v) => v.id === voicePrefs.aaiVoice) ?? AAI_VOICES[0];
+      AAI_VOICES.find((v) => v.id === getVoicePrefs().aaiVoice) ?? AAI_VOICES[0];
     try {
       const result = await tts({
         text,
@@ -246,8 +161,8 @@ async function speakText(text: string, persona: PersonaId, tts?: TtsSpeak) {
   const synth = window.speechSynthesis;
   const utterance = new SpeechSynthesisUtterance(text);
   const voices = synth.getVoices();
-  const chosen = voicePrefs.voiceURI
-    ? voices.find((voice) => voice.voiceURI === voicePrefs.voiceURI)
+  const chosen = getVoicePrefs().voiceURI
+    ? voices.find((voice) => voice.voiceURI === getVoicePrefs().voiceURI)
     : undefined;
   const zhVoice =
     chosen ?? voices.find((voice) => voice.lang.toLowerCase().startsWith("zh"));
@@ -499,12 +414,31 @@ function ScreenPanel({
   const [sharing, setSharing] = useState(false);
   const [cadenceIndex, setCadenceIndex] = useState<number>(1);
   const [capturing, setCapturing] = useState(false);
+  // Present when running inside the Electron shell (electron/preload.cjs).
+  const [desktop] = useState<DesktopBridge | null>(() => getDesktopBridge());
 
   useEffect(() => {
     return () => {
       streamRef.current?.getTracks().forEach((track) => track.stop());
     };
   }, []);
+
+  /** Upload a screenshot blob and ask the agent to look at it. */
+  const sendScreenshot = async (getBlob: () => Promise<Blob>) => {
+    if (busyRef.current || !live) return;
+    busyRef.current = true;
+    setCapturing(true);
+    try {
+      const blob = await getBlob();
+      const storageId = await uploadBlob(generateUploadUrl, blob);
+      await look({ sessionId, storageId });
+    } catch (error) {
+      onToast(`抓拍失败：${errorMessage(error)}`);
+    } finally {
+      busyRef.current = false;
+      setCapturing(false);
+    }
+  };
 
   const captureFrame = async () => {
     if (busyRef.current || !live) return;
@@ -513,9 +447,7 @@ function ScreenPanel({
       onToast("先选择要分享的屏幕 / 标签页");
       return;
     }
-    busyRef.current = true;
-    setCapturing(true);
-    try {
+    await sendScreenshot(async () => {
       const maxWidth = 1280;
       const scale = Math.min(1, maxWidth / video.videoWidth);
       const canvas = document.createElement("canvas");
@@ -528,27 +460,45 @@ function ScreenPanel({
         canvas.toBlob(resolve, "image/jpeg", 0.8),
       );
       if (!blob) throw new Error("截屏失败");
-      const storageId = await uploadBlob(generateUploadUrl, blob);
-      await look({ sessionId, storageId });
-    } catch (error) {
-      onToast(`抓拍失败：${errorMessage(error)}`);
-    } finally {
-      busyRef.current = false;
-      setCapturing(false);
-    }
+      return blob;
+    });
   };
 
-  const captureRef = useRef(captureFrame);
-  captureRef.current = captureFrame;
+  /** Electron: grab the primary screen via the main process (no picker). */
+  const captureDesktop = async () => {
+    if (!desktop) return;
+    await sendScreenshot(async () => {
+      const dataUrl = await desktop.capture();
+      if (!dataUrl) throw new Error("没有拿到屏幕画面");
+      return await dataUrlToBlob(dataUrl);
+    });
+  };
+
+  /** What the 「让它看一眼」 button and the auto cadence do in this shell. */
+  const captureNow = desktop ? captureDesktop : captureFrame;
+
+  const captureRef = useRef(captureNow);
+  captureRef.current = captureNow;
+
+  // Global hotkey / tray captures pushed from the Electron main process.
+  useEffect(() => {
+    if (!desktop || !live) return;
+    return desktop.onCapture((dataUrl) => {
+      void sendScreenshot(() => dataUrlToBlob(dataUrl));
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [desktop, live]);
 
   const cadenceSeconds = CADENCES[cadenceIndex].seconds;
   useEffect(() => {
-    if (!sharing || !live || cadenceSeconds === 0) return;
+    // In the desktop shell capture works without sharing anything first.
+    if (!live || cadenceSeconds === 0) return;
+    if (!desktop && !sharing) return;
     const timer = setInterval(() => {
       void captureRef.current();
     }, cadenceSeconds * 1000);
     return () => clearInterval(timer);
-  }, [sharing, live, cadenceSeconds]);
+  }, [desktop, sharing, live, cadenceSeconds]);
 
   const startShare = async () => {
     if (!navigator.mediaDevices?.getDisplayMedia) {
@@ -595,10 +545,16 @@ function ScreenPanel({
             屏幕感知
           </h2>
           <p className="mt-0.5 text-xs text-[#7c8088]">
-            共享后每几秒自动抓拍，让它知道你在看什么
+            {desktop
+              ? "桌面版：直接抓主屏，无需选屏；全局热键 Ctrl+Shift+Space"
+              : "共享后每几秒自动抓拍，让它知道你在看什么"}
           </p>
         </div>
-        {sharing ? (
+        {desktop ? (
+          <span className="shrink-0 whitespace-nowrap rounded-full border border-[#c7d2fe] bg-indigo-50 px-2.5 py-1 text-[10px] font-semibold text-indigo-700">
+            桌面模式
+          </span>
+        ) : sharing ? (
           <button
             onClick={stopShare}
             className="btn-line shrink-0 whitespace-nowrap px-3.5 py-1.5 text-xs"
@@ -637,17 +593,19 @@ function ScreenPanel({
               <span className="h-9 w-9 rounded-full bg-[#d2cabb]" />
             </div>
             <p className="mt-1 text-sm font-medium text-[#4b4f57]">
-              还没有共享屏幕
+              {desktop ? "桌面版已就绪" : "还没有共享屏幕"}
             </p>
             <p className="max-w-xs text-[11px] leading-relaxed text-[#8a867c]">
-              点右上角「选择屏幕」，选整个屏幕、某个窗口或标签页；共享后会立刻抓第一帧
+              {desktop
+                ? "点「让它看一眼」，或按 Ctrl+Shift+Space（托盘菜单也行）— 会直接抓主屏发给搭子"
+                : "点右上角「选择屏幕」，选整个屏幕、某个窗口或标签页；共享后会立刻抓第一帧"}
             </p>
           </div>
         )}
       </div>
       <div className="mt-4 flex flex-wrap items-center gap-2">
         <button
-          onClick={() => void captureFrame()}
+          onClick={() => void captureNow()}
           disabled={!live || capturing}
           className="btn-dark px-4 py-2 text-sm"
         >
@@ -677,7 +635,10 @@ function ScreenPanel({
         </div>
       </div>
       <p className="mt-3 text-[11px] leading-relaxed text-[#9a958a]">
-        截图只存在你自己的 Convex 部署里，用于这次对话和回看；共享时浏览器顶部会显示提示。
+        截图只存在你自己的 Convex 部署里，用于这次对话和回看；
+        {desktop
+          ? "桌面版抓的是主屏，不会弹选择框。"
+          : "共享时浏览器顶部会显示提示。"}
       </p>
     </section>
   );
@@ -880,7 +841,7 @@ function VoicePicker({ persona }: { persona: PersonaId }) {
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>(() =>
     availableVoices(),
   );
-  const [prefs, setPrefs] = useState<VoicePrefs>(() => voicePrefs);
+  const [prefs, setPrefs] = useState<VoicePrefs>(() => getVoicePrefs());
   const [previewing, setPreviewing] = useState(false);
 
   useEffect(() => {
@@ -1392,34 +1353,6 @@ type VoiceStatus = "idle" | "connecting" | "listening";
 
 const ASSEMBLYAI_WS_URL = "wss://streaming.assemblyai.com/v3/ws";
 const VOICE_SAMPLE_RATE = 16000;
-
-/** Downsample Float32 mic audio to 16 kHz mono and convert to 16-bit PCM. */
-function downsampleToInt16(
-  input: Float32Array,
-  inRate: number,
-  outRate: number,
-): Int16Array {
-  const toInt16 = (value: number) => {
-    const clamped = Math.max(-1, Math.min(1, value));
-    return clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff;
-  };
-  if (outRate >= inRate) {
-    const out = new Int16Array(input.length);
-    for (let i = 0; i < input.length; i++) out[i] = toInt16(input[i]);
-    return out;
-  }
-  const ratio = inRate / outRate;
-  const outLength = Math.floor(input.length / ratio);
-  const out = new Int16Array(outLength);
-  for (let i = 0; i < outLength; i++) {
-    const start = Math.floor(i * ratio);
-    const end = Math.min(input.length, Math.max(start + 1, Math.floor((i + 1) * ratio)));
-    let sum = 0;
-    for (let j = start; j < end; j++) sum += input[j];
-    out[i] = toInt16(sum / (end - start));
-  }
-  return out;
-}
 
 /**
  * Real-time voice conversation: mic → 16 kHz PCM → AssemblyAI streaming
@@ -2019,28 +1952,73 @@ function Landing({
 
 /* ---------- app shell ---------- */
 
-export default function App() {
+/* ---------- auth + app shell ---------- */
+
+// WorkOS AuthKit is enabled when a client id is baked in at build time
+// (src/main.tsx then wraps the app in AuthKitProvider). Without it the app
+// falls back to the device-based nickname sign-in.
+const WORKOS_ENABLED = Boolean(import.meta.env.VITE_WORKOS_CLIENT_ID);
+
+type Gate = React.ReactNode;
+
+/** Hero + orbs + feature chips shown while signed out. */
+function GateHero({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="mx-auto flex min-h-[calc(100vh-4rem)] w-full max-w-3xl flex-col items-center justify-center px-4 py-14 text-center">
+      <p className="eyebrow anim-fade">Voice companion · Build Break</p>
+      <h1
+        className="display anim-rise mt-4 text-[2.75rem] sm:text-6xl"
+        style={{ animationDelay: "60ms" }}
+      >
+        你的屏幕旁，
+        <br />
+        有个声音在陪你。
+      </h1>
+      <p
+        className="lede anim-rise mx-auto mt-5 max-w-lg text-[15px] sm:text-lg"
+        style={{ animationDelay: "120ms" }}
+      >
+        一个用语音陪你聊天的搭子：看得见你的屏幕，记得你说过的事，隔一会儿还会主动回来找你搭话。
+      </p>
+      <div
+        className="anim-rise mt-12 w-full"
+        style={{ animationDelay: "200ms" }}
+      >
+        <OrbHero centerPal="pal-friend" active />
+      </div>
+      {children}
+      <ul
+        className="anim-rise mt-8 flex flex-wrap justify-center gap-2 text-[11px] text-[#6b6e76]"
+        style={{ animationDelay: "340ms" }}
+      >
+        {FEATURES.map((feature) => (
+          <li
+            key={feature}
+            className="rounded-full border border-[#e3ddd2] bg-white/70 px-3 py-1"
+          >
+            {feature}
+          </li>
+        ))}
+      </ul>
+      <p className="mt-6 text-[11px] text-[#9a958a]">
+        你的搭子会记住你聊过的事；「它记得的你」面板里可以随时删掉任何一条。
+      </p>
+    </div>
+  );
+}
+
+/** Page chrome shared by both sign-in modes. */
+function AppShell({
+  user,
+  gate,
+  onSignOut,
+}: {
+  user: Doc<"users"> | null | undefined;
+  gate: Gate;
+  onSignOut?: () => void;
+}) {
   const [selectedId, setSelectedId] = useState<Id<"sessions"> | null>(null);
   const [toast, setToast] = useState<string | null>(null);
-  const [deviceId] = useState<string>(() => {
-    try {
-      let id = localStorage.getItem("sidecar_device_id");
-      if (!id) {
-        id =
-          typeof crypto !== "undefined" && "randomUUID" in crypto
-            ? crypto.randomUUID()
-            : `dev-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-        localStorage.setItem("sidecar_device_id", id);
-      }
-      return id;
-    } catch {
-      return `dev-${Date.now()}`;
-    }
-  });
-  const user = useQuery(api.users.getByDevice, { deviceId });
-  const login = useMutation(api.users.login);
-  const [nickname, setNickname] = useState("");
-  const [loggingIn, setLoggingIn] = useState(false);
 
   useEffect(() => {
     if (!toast) return;
@@ -2068,6 +2046,15 @@ export default function App() {
               <span className="grid h-8 w-8 place-items-center rounded-full bg-[#101114] text-xs font-bold text-white">
                 {user.nickname.slice(0, 1)}
               </span>
+              {onSignOut ? (
+                <button
+                  type="button"
+                  onClick={onSignOut}
+                  className="rounded-full border border-[#e3ddd2] bg-white px-2.5 py-1 text-[11px] font-medium text-[#6b6e76] transition hover:border-[#101114] hover:text-[#101114]"
+                >
+                  退出
+                </button>
+              ) : null}
             </div>
           ) : null}
         </div>
@@ -2076,83 +2063,7 @@ export default function App() {
         {user === undefined ? (
           <p className="p-10 text-center text-sm text-[#8a867c]">加载中…</p>
         ) : user === null ? (
-          <div className="mx-auto flex min-h-[calc(100vh-4rem)] w-full max-w-3xl flex-col items-center justify-center px-4 py-14 text-center">
-            <p className="eyebrow anim-fade">Voice companion · Build Break</p>
-            <h1
-              className="display anim-rise mt-4 text-[2.75rem] sm:text-6xl"
-              style={{ animationDelay: "60ms" }}
-            >
-              你的屏幕旁，
-              <br />
-              有个声音在陪你。
-            </h1>
-            <p
-              className="lede anim-rise mx-auto mt-5 max-w-lg text-[15px] sm:text-lg"
-              style={{ animationDelay: "120ms" }}
-            >
-              一个用语音陪你聊天的搭子：看得见你的屏幕，记得你说过的事，隔一会儿还会主动回来找你搭话。
-            </p>
-            <div
-              className="anim-rise mt-12 w-full"
-              style={{ animationDelay: "200ms" }}
-            >
-              <OrbHero centerPal="pal-friend" active />
-            </div>
-            <form
-              className="anim-rise mt-12 flex w-full max-w-xl flex-col gap-2.5 sm:flex-row"
-              style={{ animationDelay: "280ms" }}
-              onSubmit={async (event) => {
-                event.preventDefault();
-                if (loggingIn) return;
-                setLoggingIn(true);
-                try {
-                  await login({
-                    deviceId,
-                    nickname: nickname.trim() || "朋友",
-                  });
-                } catch (error) {
-                  setToast(`进入失败：${errorMessage(error)}`);
-                } finally {
-                  setLoggingIn(false);
-                }
-              }}
-            >
-              <label htmlFor="nickname" className="sr-only">
-                我该怎么称呼你？
-              </label>
-              <input
-                id="nickname"
-                value={nickname}
-                onChange={(event) => setNickname(event.target.value)}
-                placeholder="我该怎么称呼你？"
-                autoComplete="nickname"
-                className="field flex-1"
-              />
-              <button
-                type="submit"
-                disabled={loggingIn}
-                className="btn-dark px-7 py-3 text-sm"
-              >
-                {loggingIn ? "正在进入…" : "进入我的搭子 →"}
-              </button>
-            </form>
-            <ul
-              className="anim-rise mt-8 flex flex-wrap justify-center gap-2 text-[11px] text-[#6b6e76]"
-              style={{ animationDelay: "340ms" }}
-            >
-              {FEATURES.map((feature) => (
-                <li
-                  key={feature}
-                  className="rounded-full border border-[#e3ddd2] bg-white/70 px-3 py-1"
-                >
-                  {feature}
-                </li>
-              ))}
-            </ul>
-            <p className="mt-6 text-[11px] text-[#9a958a]">
-              你的搭子会记住你聊过的事；「它记得的你」面板里可以随时删掉任何一条。
-            </p>
-          </div>
+          gate
         ) : selectedId ? (
           <SessionView
             sessionId={selectedId}
@@ -2170,4 +2081,138 @@ export default function App() {
       )}
     </div>
   );
+}
+
+/** Device-based nickname sign-in (no accounts): the original mode. */
+function DeviceRoot() {
+  const [deviceId] = useState<string>(() => {
+    try {
+      let id = localStorage.getItem("sidecar_device_id");
+      if (!id) {
+        id =
+          typeof crypto !== "undefined" && "randomUUID" in crypto
+            ? crypto.randomUUID()
+            : `dev-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+        localStorage.setItem("sidecar_device_id", id);
+      }
+      return id;
+    } catch {
+      return `dev-${Date.now()}`;
+    }
+  });
+  const user = useQuery(api.users.getByDevice, { deviceId });
+  const login = useMutation(api.users.login);
+  const [nickname, setNickname] = useState("");
+  const [loggingIn, setLoggingIn] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const gate = (
+    <GateHero>
+      <form
+        className="anim-rise mt-12 flex w-full max-w-xl flex-col gap-2.5 sm:flex-row"
+        style={{ animationDelay: "280ms" }}
+        onSubmit={async (event) => {
+          event.preventDefault();
+          if (loggingIn) return;
+          setLoggingIn(true);
+          setError(null);
+          try {
+            await login({
+              deviceId,
+              nickname: nickname.trim() || "朋友",
+            });
+          } catch (err) {
+            setError(`进入失败：${errorMessage(err)}`);
+          } finally {
+            setLoggingIn(false);
+          }
+        }}
+      >
+        <label htmlFor="nickname" className="sr-only">
+          我该怎么称呼你？
+        </label>
+        <input
+          id="nickname"
+          value={nickname}
+          onChange={(event) => setNickname(event.target.value)}
+          placeholder="我该怎么称呼你？"
+          autoComplete="nickname"
+          className="field flex-1"
+        />
+        <button
+          type="submit"
+          disabled={loggingIn}
+          className="btn-dark px-7 py-3 text-sm"
+        >
+          {loggingIn ? "正在进入…" : "进入我的搭子 →"}
+        </button>
+      </form>
+      {error ? (
+        <p className="mt-3 text-xs text-rose-600">{error}</p>
+      ) : null}
+    </GateHero>
+  );
+
+  return <AppShell user={user} gate={gate} />;
+}
+
+/** WorkOS AuthKit sign-in: real accounts (email code / OAuth via WorkOS). */
+function WorkosRoot() {
+  const { signIn, signOut, isLoading: authLoading } = useAuth();
+  const { isLoading: convexLoading, isAuthenticated } = useConvexAuth();
+  const me = useQuery(api.users.me, isAuthenticated ? {} : "skip");
+  const loginWithWorkos = useMutation(api.users.loginWithWorkos);
+  const claimingRef = useRef(false);
+
+  // First sign-in: create the Convex user row for this WorkOS identity.
+  const claiming = isAuthenticated && me === null;
+  useEffect(() => {
+    if (!claiming || claimingRef.current) return;
+    claimingRef.current = true;
+    void loginWithWorkos({})
+      .catch(() => undefined)
+      .finally(() => {
+        claimingRef.current = false;
+      });
+  }, [claiming, loginWithWorkos]);
+
+  let user: Doc<"users"> | null | undefined;
+  if (authLoading || convexLoading) user = undefined;
+  else if (!isAuthenticated) user = null;
+  else if (me === undefined || me === null) user = undefined;
+  else user = me;
+
+  const gate = (
+    <GateHero>
+      <div
+        className="anim-rise mt-12 flex w-full max-w-xl flex-col items-center gap-3"
+        style={{ animationDelay: "280ms" }}
+      >
+        <button
+          type="button"
+          onClick={() => void signIn()}
+          className="btn-dark px-7 py-3 text-sm"
+        >
+          使用 WorkOS 登录 →
+        </button>
+        <p className="text-[11px] text-[#9a958a]">
+          用邮箱验证码或 Google / GitHub 等账号登录；还没有账号会直接注册。登录后你的记忆跟着账号走，换设备也在。
+        </p>
+      </div>
+    </GateHero>
+  );
+
+  return (
+    <AppShell
+      user={user}
+      gate={gate}
+      onSignOut={() => {
+        void signOut();
+      }}
+    />
+  );
+}
+
+export default function App() {
+  return WORKOS_ENABLED ? <WorkosRoot /> : <DeviceRoot />;
 }

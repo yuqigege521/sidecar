@@ -1,0 +1,175 @@
+// Pure parsing helpers for model output. No Convex or Node APIs in here so
+// they can be unit tested with plain vitest.
+
+/** Parse a JSON object out of model text, tolerating code fences and prose. */
+export function tryParseJson(text: string): unknown {
+  const trimmed = text
+    .trim()
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/```\s*$/, "")
+    .trim();
+  const candidates = [trimmed];
+  const start = trimmed.indexOf("{");
+  const end = trimmed.lastIndexOf("}");
+  if (start >= 0 && end > start) candidates.push(trimmed.slice(start, end + 1));
+  for (const candidate of candidates) {
+    try {
+      return JSON.parse(candidate);
+    } catch {
+      // try the next candidate
+    }
+  }
+  return null;
+}
+
+export function toScore(value: unknown): number | undefined {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return Math.max(0, Math.min(10, value));
+  }
+  if (typeof value === "string") {
+    const match = value.match(/\d+(\.\d+)?/);
+    if (match) return Math.max(0, Math.min(10, Number(match[0])));
+  }
+  return undefined;
+}
+
+export function toTags(value: unknown): string[] {
+  const clean = (tag: string) => tag.trim().replace(/^#+/, "").slice(0, 8);
+  if (Array.isArray(value)) {
+    return value
+      .filter((tag): tag is string => typeof tag === "string" && tag.trim().length > 0)
+      .map(clean)
+      .slice(0, 3);
+  }
+  if (typeof value === "string") {
+    return value
+      .split(/[,，、#\s]+/)
+      .filter((tag) => tag.trim().length > 0)
+      .map(clean)
+      .slice(0, 3);
+  }
+  return [];
+}
+
+export type RemarkResult = { remark: string; score?: number; tags: string[] };
+
+/** Accept either a JSON object or plain text from the model (screen remarks). */
+export function parseRemark(raw: string): RemarkResult {
+  const text = raw.trim();
+  const parsed = tryParseJson(text);
+  if (parsed && typeof parsed === "object") {
+    const record = parsed as Record<string, unknown>;
+    const remark =
+      typeof record.remark === "string"
+        ? record.remark.trim()
+        : typeof record.reply === "string"
+          ? record.reply.trim()
+          : typeof record.text === "string"
+            ? record.text.trim()
+            : "";
+    if (remark) {
+      return { remark, score: toScore(record.score), tags: toTags(record.tags) };
+    }
+  }
+  const stripped = text
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/```\s*$/, "")
+    .trim();
+  return { remark: stripped || "（模型这次没说出话来）", score: undefined, tags: [] };
+}
+
+export type ExtractedMemory = { text: string; kind: "fact" | "event" | "preference" };
+export type ChatOutput = {
+  reply: string;
+  searchQuery: string | null;
+  memories: ExtractedMemory[];
+  followUp: string | null;
+};
+
+export function normalizeKind(value: unknown): ExtractedMemory["kind"] {
+  return value === "event" || value === "preference" ? value : "fact";
+}
+
+export function cleanNullableText(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.toLowerCase() === "null") return null;
+  return trimmed;
+}
+
+export function parseChatOutput(raw: string): ChatOutput {
+  const parsed = tryParseJson(raw.trim());
+  if (parsed && typeof parsed === "object") {
+    const record = parsed as Record<string, unknown>;
+    const reply =
+      typeof record.reply === "string"
+        ? record.reply.trim()
+        : typeof record.remark === "string"
+          ? record.remark.trim()
+          : "";
+    const memories: ExtractedMemory[] = Array.isArray(record.memories)
+      ? record.memories.flatMap((item): ExtractedMemory[] => {
+          if (typeof item === "string" && item.trim()) {
+            return [{ text: item.trim().slice(0, 200), kind: "fact" }];
+          }
+          if (item && typeof item === "object") {
+            const recordItem = item as Record<string, unknown>;
+            if (typeof recordItem.text === "string" && recordItem.text.trim()) {
+              return [
+                {
+                  text: recordItem.text.trim().slice(0, 200),
+                  kind: normalizeKind(recordItem.kind),
+                },
+              ];
+            }
+          }
+          return [];
+        })
+      : [];
+    if (reply) {
+      return {
+        reply,
+        searchQuery: cleanNullableText(record.searchQuery),
+        memories: memories.slice(0, 5),
+        followUp: cleanNullableText(record.followUp),
+      };
+    }
+  }
+  const stripped = raw
+    .trim()
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/```\s*$/, "")
+    .trim();
+  return {
+    reply: stripped || "（模型这次没说出话来）",
+    searchQuery: null,
+    memories: [],
+    followUp: null,
+  };
+}
+
+export function parseSummary(raw: string): { text: string; score?: number } {
+  const text = raw.trim();
+  const parsed = tryParseJson(text);
+  if (parsed && typeof parsed === "object") {
+    const record = parsed as Record<string, unknown>;
+    const headline = typeof record.headline === "string" ? record.headline.trim() : "";
+    const highlights = Array.isArray(record.highlights)
+      ? record.highlights.filter((item): item is string => typeof item === "string")
+      : [];
+    const advice = typeof record.advice === "string" ? record.advice.trim() : "";
+    if (headline || advice || highlights.length > 0) {
+      const lines = [
+        headline || "",
+        ...highlights.map((item) => `• ${item}`),
+        advice ? `建议：${advice}` : "",
+      ].filter(Boolean);
+      return { text: lines.join("\n"), score: toScore(record.overallScore) };
+    }
+  }
+  const stripped = text
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/```\s*$/, "")
+    .trim();
+  return { text: stripped || "这场就这么结束了。", score: undefined };
+}

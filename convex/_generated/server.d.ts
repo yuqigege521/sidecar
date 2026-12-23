@@ -36,6 +36,7 @@ type Env = {
   readonly OPENAI_BASE_URL: string | undefined;
   readonly OPENAI_MODEL: string | undefined;
   readonly SUPERMEMORY_API_KEY: string | undefined;
+  readonly WORKOS_CLIENT_ID: string | undefined;
 };
 
 /**

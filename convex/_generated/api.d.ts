@@ -12,6 +12,7 @@ import type * as ai from "../ai.js";
 import type * as crons from "../crons.js";
 import type * as http from "../http.js";
 import type * as llm from "../llm.js";
+import type * as parse from "../parse.js";
 import type * as proactive from "../proactive.js";
 import type * as sidecar from "../sidecar.js";
 import type * as site from "../site.js";
@@ -33,6 +34,7 @@ declare const fullApi: ApiFromModules<{
   crons: typeof crons;
   http: typeof http;
   llm: typeof llm;
+  parse: typeof parse;
   proactive: typeof proactive;
   sidecar: typeof sidecar;
   site: typeof site;

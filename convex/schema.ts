@@ -26,13 +26,17 @@ export const memoryKindValidator = v.union(
 export default defineSchema({
   users: defineTable({
     deviceId: v.string(),
+    // WorkOS user id (JWT `sub`) once the account signs in through AuthKit.
+    workosId: v.optional(v.string()),
     nickname: v.string(),
     proactiveEnabled: v.optional(v.boolean()),
     proactiveCadenceMinutes: v.optional(v.number()),
     lastProactiveAt: v.optional(v.number()),
     createdAt: v.number(),
     lastSeenAt: v.number(),
-  }).index("by_device", ["deviceId"]),
+  })
+    .index("by_device", ["deviceId"])
+    .index("by_workos", ["workosId"]),
 
   sessions: defineTable({
     userId: v.optional(v.id("users")),
