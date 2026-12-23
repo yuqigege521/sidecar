@@ -130,6 +130,57 @@ describe("users", () => {
     expect(user?.proactiveEnabled).toBe(true);
     expect(user?.proactiveCadenceMinutes).toBe(240);
   });
+
+  it("WorkOS claim upgrades the placeholder nickname once a real name is known", async () => {
+    const t = makeT();
+    // No name/email claims on the token: the row is created with the placeholder.
+    const bare = t.withIdentity({ subject: "user_NONAME" });
+    const userId = await bare.mutation(api.users.loginWithWorkos, {});
+    expect((await bare.query(api.users.me, {}))?.nickname).toBe("朋友");
+
+    // The client then passes the AuthKit profile name (e.g. “Rui Lin”).
+    await bare.mutation(api.users.loginWithWorkos, { nickname: "Rui Lin" });
+    expect((await bare.query(api.users.me, {}))?.nickname).toBe("Rui Lin");
+
+    // A token that does carry a name upgrades a stale placeholder on its own.
+    const named = t.withIdentity({ subject: "user_NAMED", name: "Alice Wang" });
+    await named.mutation(api.users.loginWithWorkos, { nickname: "朋友" });
+    expect((await named.query(api.users.me, {}))?.nickname).toBe("朋友");
+    await named.mutation(api.users.loginWithWorkos, {});
+    expect((await named.query(api.users.me, {}))?.nickname).toBe("Alice Wang");
+  });
+
+  it("setNickname renames the caller's own account only and rejects blank names", async () => {
+    const t = makeT();
+    const alice = t.withIdentity({ subject: "user_RENAME_A", name: "Alice" });
+    const aliceId = await alice.mutation(api.users.loginWithWorkos, {});
+    const bob = t.withIdentity({ subject: "user_RENAME_B", name: "Bob" });
+    await bob.mutation(api.users.loginWithWorkos, {});
+
+    await alice.mutation(api.users.setNickname, { userId: aliceId, nickname: "  阿泽  " });
+    expect((await alice.query(api.users.me, {}))?.nickname).toBe("阿泽");
+    await alice.mutation(api.users.setNickname, {
+      userId: aliceId,
+      nickname: "长".repeat(40),
+    });
+    expect((await alice.query(api.users.me, {}))?.nickname).toHaveLength(24);
+    await expect(
+      alice.mutation(api.users.setNickname, { userId: aliceId, nickname: "   " }),
+    ).rejects.toThrow(/称呼/);
+    await expect(
+      bob.mutation(api.users.setNickname, { userId: aliceId, nickname: "Hacked" }),
+    ).rejects.toThrow();
+    await expect(
+      t.mutation(api.users.setNickname, { userId: aliceId, nickname: "Anon" }),
+    ).rejects.toThrow();
+
+    // Device-mode users (no WorkOS identity) can rename themselves too.
+    const deviceId = await makeUser(t, "dev-nick", "朋友");
+    await t.mutation(api.users.setNickname, { userId: deviceId, nickname: "小李" });
+    expect((await t.query(api.users.getByDevice, { deviceId: "dev-nick" }))?.nickname).toBe(
+      "小李",
+    );
+  });
 });
 
 describe("memories", () => {

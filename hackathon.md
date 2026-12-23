@@ -13,7 +13,7 @@
 - **Auth:** WorkOS
 - **AI models:** gpt-4o-mini (code default in `convex/llm.ts`; the deployment picks the real model through `OPENAI_MODEL`)
 - **Started:** 2026-12-22T21:10:58Z
-- **Last updated:** 2026-12-23T10:10:03Z
+- **Last updated:** 2026-12-23T10:20:30Z
 
 ## Partner evidence
 
@@ -72,3 +72,6 @@ Added rate limiting for the endpoints that call paid services: registered the ra
 
 ### 2026-12-23
 Experience polish so it talks like a normal friend: (1) every screen remark now also returns a short `activity` label (在玩《英雄联盟》/在写代码) — `parseRemark` reads it, `sidecar.setSnapshotActivity` stores it on the snapshot, and `sidecar.latestActivityInternal` returns the freshest one within 20 minutes; (2) the feed shows “它看出你在：…” next to the screenshot strip and the next chat reply is told what the user was just doing; (3) proactive openers (cron tick, “让它找个话题”, scheduled follow-ups) now get the latest activity plus the last few chat lines, so the friend can talk about the game and continue the thread instead of repeating it; (4) a “正在想怎么回你…” typing bubble shows in the feed while the last line is the user's; (5) the header has a “主动搭话 · 开/关” pill (`users.setProactive`) to silence or re-enable unprompted check-ins. 61 tests pass (new: activity parsing/clipping, activity storage + freshness lookup, `listSnapshots` exposes activity); live check: a fake game screenshot through `sidecar:look` came back with activity “在玩《英雄联盟》” and a scored remark (8/10) (`convex/parse.ts`, `convex/schema.ts`, `convex/sidecar.ts`, `convex/ai.ts`, `convex/proactive.ts`, `src/App.tsx`, `convex/parse.test.ts`, `convex/sidecar.test.ts`, `README.md`).
+
+### 2026-12-23
+Nickname fix: a WorkOS sign-in showed the placeholder “朋友” because the AuthKit access token Convex validates carries no name/email claims, so the user row was created from the backend fallback. The app now reads the AuthKit profile (`useAuth().user` — firstName + lastName, else the email local part) and passes it as the nickname when claiming, upgrades an account still stuck on the placeholder on the next load, and the backend `loginWithWorkos` also upgrades a placeholder nickname from identity claims when they are present. Clicking the nickname in the header now opens an inline rename (`users.setNickname`, trimmed to 24 chars, caller-only via authz). 63 tests pass (placeholder upgrade from claims / from a provided name, setNickname trimming/clipping/blank rejection and cross-account refusal); the live bundle carries the rename UI (`convex/users.ts`, `src/App.tsx`, `convex/sidecar.test.ts`, `README.md`).

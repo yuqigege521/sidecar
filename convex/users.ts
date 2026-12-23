@@ -63,25 +63,43 @@ export const loginWithWorkos = mutation({
       .query("users")
       .withIndex("by_workos", (q) => q.eq("workosId", subject))
       .first();
+    const derived =
+      (identity.name?.trim() || identity.email?.split("@")[0] || "")
+        .trim()
+        .slice(0, 24) || undefined;
     if (existing) {
-      await ctx.db.patch(existing._id, {
-        ...(provided ? { nickname: provided } : {}),
+      const patch: { lastSeenAt: number; nickname?: string } = {
         lastSeenAt: now,
-      });
+      };
+      if (provided) patch.nickname = provided;
+      // An account created before a name was known shows the placeholder
+      // “朋友”; upgrade it as soon as a real name is available.
+      else if (derived && (!existing.nickname || existing.nickname === "朋友")) {
+        patch.nickname = derived;
+      }
+      await ctx.db.patch(existing._id, patch);
       return existing._id;
     }
-    const fallback =
-      (identity.name?.trim() || identity.email?.split("@")[0] || "朋友").slice(0, 24) ||
-      "朋友";
     return await ctx.db.insert("users", {
       deviceId: `workos:${subject}`,
       workosId: subject,
-      nickname: provided || fallback,
+      nickname: provided || derived || "朋友",
       proactiveEnabled: true,
       proactiveCadenceMinutes: 45,
       createdAt: now,
       lastSeenAt: now,
     });
+  },
+});
+
+/** Rename the app's way of addressing a user (“改称呼”). */
+export const setNickname = mutation({
+  args: { userId: v.id("users"), nickname: v.string() },
+  handler: async (ctx, args) => {
+    await assertCanAccessUser(ctx, args.userId);
+    const nickname = args.nickname.trim().slice(0, 24);
+    if (!nickname) throw new Error("称呼不能为空");
+    await ctx.db.patch(args.userId, { nickname });
   },
 });
 

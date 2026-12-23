@@ -1998,6 +1998,23 @@ function Landing({
 // falls back to the device-based nickname sign-in.
 const WORKOS_ENABLED = Boolean(import.meta.env.VITE_WORKOS_CLIENT_ID);
 
+/** A human name from the AuthKit profile: full name, else the email's local part. */
+function workosDisplayName(
+  profile:
+    | { firstName?: string | null; lastName?: string | null; email?: string | null }
+    | null
+    | undefined,
+): string {
+  const full = [profile?.firstName, profile?.lastName]
+    .map((part) => part?.trim())
+    .filter(Boolean)
+    .join(" ")
+    .trim();
+  if (full) return full.slice(0, 24);
+  const local = profile?.email?.split("@")[0]?.trim();
+  return local ? local.slice(0, 24) : "";
+}
+
 type Gate = React.ReactNode;
 
 /** Hero + orbs + feature chips shown while signed out. */
@@ -2062,8 +2079,28 @@ function AppShell({
   const [toast, setToast] = useState<string | null>(null);
   const userId = user?._id ?? null;
   const setProactive = useMutation(api.users.setProactive);
+  const setNickname = useMutation(api.users.setNickname);
   const [togglingProactive, setTogglingProactive] = useState(false);
   const proactiveOn = user ? user.proactiveEnabled !== false : false;
+  const [editingName, setEditingName] = useState(false);
+  const [nameDraft, setNameDraft] = useState("");
+  const [savingName, setSavingName] = useState(false);
+
+  const saveName = async () => {
+    if (!user || savingName) return;
+    const next = nameDraft.trim().slice(0, 24);
+    if (!next) return;
+    setSavingName(true);
+    try {
+      await setNickname({ userId: user._id, nickname: next });
+      setEditingName(false);
+      setToast(`好，以后叫你「${next}」`);
+    } catch (error) {
+      setToast(`改称呼失败：${errorMessage(error)}`);
+    } finally {
+      setSavingName(false);
+    }
+  };
 
   // Let the user silence (or re-enable) the friend's unprompted check-ins.
   const toggleProactive = async () => {
@@ -2087,6 +2124,7 @@ function AppShell({
   // conversation on screen.
   useEffect(() => {
     setSelectedId(null);
+    setEditingName(false);
   }, [userId]);
 
   useEffect(() => {
@@ -2123,9 +2161,51 @@ function AppShell({
               >
                 {proactiveOn ? "主动搭话 · 开" : "主动搭话 · 关"}
               </button>
-              <span className="hidden text-sm text-[#4b4f57] sm:inline">
-                {user.nickname}
-              </span>
+              {editingName ? (
+                <form
+                  className="flex items-center gap-1.5"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void saveName();
+                  }}
+                >
+                  <input
+                    autoFocus
+                    value={nameDraft}
+                    onChange={(event) => setNameDraft(event.target.value)}
+                    maxLength={24}
+                    aria-label="怎么称呼你"
+                    placeholder="怎么称呼你？"
+                    className="w-28 rounded-full border border-[#ddd6ca] bg-white px-2.5 py-1 text-xs text-[#101114] focus:border-[#101114] focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    disabled={savingName || !nameDraft.trim()}
+                    className="rounded-full bg-[#101114] px-2.5 py-1 text-[11px] font-medium text-white transition disabled:opacity-40"
+                  >
+                    {savingName ? "保存中…" : "保存"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditingName(false)}
+                    className="rounded-full border border-[#e3ddd2] bg-white px-2.5 py-1 text-[11px] font-medium text-[#6b6e76]"
+                  >
+                    取消
+                  </button>
+                </form>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNameDraft(user.nickname);
+                    setEditingName(true);
+                  }}
+                  title="点一下改称呼"
+                  className="hidden shrink-0 rounded-full px-2 py-0.5 text-sm text-[#4b4f57] transition hover:bg-white sm:inline-flex"
+                >
+                  {user.nickname}
+                </button>
+              )}
               <span className="grid h-8 w-8 place-items-center rounded-full bg-[#101114] text-xs font-bold text-white">
                 {user.nickname.slice(0, 1)}
               </span>
@@ -2243,12 +2323,13 @@ function DeviceRoot() {
 
 /** WorkOS AuthKit sign-in: real accounts (email code / OAuth via WorkOS). */
 function WorkosRoot() {
-  const { signIn, signOut, isLoading: authLoading } = useAuth();
+  const { signIn, signOut, isLoading: authLoading, user: profile } = useAuth();
   const { isLoading: convexLoading, isAuthenticated } = useConvexAuth();
   const me = useQuery(api.users.me, isAuthenticated ? {} : "skip");
   const loginWithWorkos = useMutation(api.users.loginWithWorkos);
   const [claimAttempt, setClaimAttempt] = useState(0);
   const [claimError, setClaimError] = useState<string | null>(null);
+  const suggestedName = workosDisplayName(profile);
 
   // First sign-in: create the Convex user row for this WorkOS identity.
   const claiming = isAuthenticated && me === null;
@@ -2262,7 +2343,7 @@ function WorkosRoot() {
     let timer: number | undefined;
     const run = async () => {
       try {
-        await loginWithWorkos({});
+        await loginWithWorkos(suggestedName ? { nickname: suggestedName } : {});
       } catch (error) {
         if (cancelled) return;
         retries += 1;
@@ -2275,7 +2356,23 @@ function WorkosRoot() {
       cancelled = true;
       if (timer !== undefined) window.clearTimeout(timer);
     };
-  }, [claiming, loginWithWorkos, claimAttempt]);
+  }, [claiming, loginWithWorkos, claimAttempt, suggestedName]);
+
+  // An account created before a name was known shows the placeholder “朋友”:
+  // upgrade it from the AuthKit profile as soon as the name is available.
+  const nameSyncingRef = useRef(false);
+  const needsName = Boolean(
+    isAuthenticated && me && me.nickname === "朋友" && suggestedName,
+  );
+  useEffect(() => {
+    if (!needsName || nameSyncingRef.current) return;
+    nameSyncingRef.current = true;
+    void loginWithWorkos({ nickname: suggestedName })
+      .catch(() => undefined)
+      .finally(() => {
+        nameSyncingRef.current = false;
+      });
+  }, [needsName, suggestedName, loginWithWorkos]);
 
   let user: Doc<"users"> | null | undefined;
   if (authLoading || convexLoading) user = undefined;

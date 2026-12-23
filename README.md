@@ -103,7 +103,7 @@ Set these on the Convex deployment (dashboard → Settings → Environment Varia
 
 ## Sign-in modes
 
-- **WorkOS AuthKit** (when `VITE_WORKOS_CLIENT_ID` is set at build time): the gate shows a “使用 WorkOS 登录” button that redirects to the hosted AuthKit login; Convex validates the JWT (`convex/auth.config.ts`), `users.loginWithWorkos` creates/matches a user row keyed by the WorkOS user id, and `users.me` returns it. Sign out is in the header.
+- **WorkOS AuthKit** (when `VITE_WORKOS_CLIENT_ID` is set at build time): the gate shows a “使用 WorkOS 登录” button that redirects to the hosted AuthKit login; Convex validates the JWT (`convex/auth.config.ts`), `users.loginWithWorkos` creates/matches a user row keyed by the WorkOS user id, and `users.me` returns it. The nickname comes from the AuthKit profile (full name, else the email local part, else “朋友”); an account left with the placeholder is upgraded on the next load, and clicking the name in the header lets you rename yourself (`users.setNickname`). Sign out is in the header.
 - **Device nickname** (fallback when WorkOS is not configured): the original “我该怎么称呼你？” form, stored per browser via localStorage + `users.login`.
 
 A user created through WorkOS owns their data: `convex/authz.ts` only lets that signed-in identity read or change their memories, sessions, remarks, screenshots and settings (device-mode rows have no `workosId` and stay open).
