@@ -13,7 +13,7 @@
 - **Auth:** WorkOS
 - **AI models:** gpt-4o-mini (code default in `convex/llm.ts`; the deployment picks the real model through `OPENAI_MODEL`)
 - **Started:** 2026-12-22T21:10:58Z
-- **Last updated:** 2026-12-23T13:20:00Z
+- **Last updated:** 2026-12-23T13:35:00Z
 
 ## Partner evidence
 
@@ -93,3 +93,6 @@ Functional completeness pass: (1) **chat replies can point at the screen** — t
 
 ### 2026-12-23
 Home-page notice for proactive lines: while you're on the landing page the friend still speaks into the live conversation (cron/topic tick) but the chat feed isn't mounted there, so its line went unseen. Added a `sidecar.latestRemark` query (newest agent line, skipping user lines, errors and scorecards) and a “它刚才说：… / 它刚主动来找你：…” card on the landing page with the newest line + a “回它一句 →” button that opens the conversation; new lines there also bump the background title/notification. 103 tests pass (new: latestRemark filters, empty session); e2e on a device-mode build: seeded a live session + remark, landing showed the notice, clicking the button entered the session view, zero console errors (`convex/sidecar.ts`, `convex/sidecar.test.ts`, `src/App.tsx`, `README.md`).
+
+### 2026-12-23
+One-click voice entry: the landing page's primary action is now “语音开聊” (with “打字聊天 →” alongside): it ensures the live conversation, enters it with an `autoVoice` flag, and `VoiceChatPanel` starts listening by itself on mount (one ref so it only auto-starts once). `AppShell` owns `autoVoice` and clears it on back/sign-out. e2e with a fake microphone: clicking “语音开聊” lands in the session with the voice panel already at “正在听” (WS connected), zero console errors. 103 tests still pass; frontend rebuilt and published (`src/App.tsx`, `README.md`).

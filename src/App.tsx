@@ -1679,11 +1679,14 @@ function VoiceChatPanel({
   live,
   persona,
   onToast,
+  autoStart,
 }: {
   sessionId: Id<"sessions">;
   live: boolean;
   persona: PersonaId;
   onToast: (message: string) => void;
+  /** Came here via “语音开聊”: start listening as soon as the panel mounts. */
+  autoStart?: boolean;
 }) {
   const fetchStreamingToken = useAction(api.voice.streamingToken);
   const ask = useAction(api.sidecar.ask);
@@ -1865,6 +1868,15 @@ function VoiceChatPanel({
     stopSpeaking();
   }, [live]);
 
+  // One-click voice: when the user came here via “语音开聊”, start listening.
+  const autoStartedRef = useRef(false);
+  useEffect(() => {
+    if (!autoStart || autoStartedRef.current || !live) return;
+    autoStartedRef.current = true;
+    void start();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoStart, live]);
+
   const statusText =
     status === "listening"
       ? "正在听"
@@ -1953,10 +1965,12 @@ function SessionView({
   sessionId,
   onBack,
   onToast,
+  autoVoice,
 }: {
   sessionId: Id<"sessions">;
   onBack: () => void;
   onToast: (message: string) => void;
+  autoVoice?: boolean;
 }) {
   const session = useQuery(api.sidecar.getSession, { sessionId });
   const endSession = useMutation(api.sidecar.endSession);
@@ -2063,6 +2077,7 @@ function SessionView({
         live={live}
         persona={session.persona}
         onToast={onToast}
+        autoStart={autoVoice}
       />
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1.08fr)_minmax(0,0.92fr)]">
         <div className="flex min-w-0 flex-col gap-5">
@@ -2310,7 +2325,7 @@ function Landing({
   onToast,
 }: {
   user: Doc<"users">;
-  onCreated: (sessionId: Id<"sessions">) => void;
+  onCreated: (sessionId: Id<"sessions">, options?: { voice?: boolean }) => void;
   onToast: (message: string) => void;
 }) {
   const ensureSession = useMutation(api.sidecar.ensureSession);
@@ -2355,7 +2370,7 @@ function Landing({
     setShowOnboarding(false);
   };
 
-  const start = async () => {
+  const start = async (voice = false) => {
     if (starting) return;
     setStarting(true);
     try {
@@ -2364,7 +2379,7 @@ function Landing({
         persona,
         title: title.trim() || undefined,
       });
-      onCreated(sessionId);
+      onCreated(sessionId, { voice });
     } catch (error) {
       onToast(`进入聊天失败：${errorMessage(error)}`);
     } finally {
@@ -2515,11 +2530,19 @@ function Landing({
           className="field flex-1"
         />
         <button
-          onClick={() => void start()}
+          onClick={() => void start(true)}
           disabled={starting}
-          className="btn-dark px-7 py-3 text-sm"
+          className="btn-dark inline-flex items-center justify-center gap-2 px-6 py-3 text-sm"
         >
-          {starting ? "正在进入…" : "开始聊天 →"}
+          <MicIcon size={16} color="#ffffff" />
+          {starting ? "正在进入…" : "语音开聊"}
+        </button>
+        <button
+          onClick={() => void start(false)}
+          disabled={starting}
+          className="btn-line px-6 py-3 text-sm"
+        >
+          打字聊天 →
         </button>
       </section>
       <ul
@@ -2838,8 +2861,17 @@ function AppShell({
   loading?: React.ReactNode;
 }) {
   const [selectedId, setSelectedId] = useState<Id<"sessions"> | null>(null);
+  // Set when the user entered via “语音开聊”: the voice panel starts itself.
+  const [autoVoice, setAutoVoice] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const userId = user?._id ?? null;
+  const openSession = (
+    sessionId: Id<"sessions">,
+    options?: { voice?: boolean },
+  ) => {
+    setAutoVoice(Boolean(options?.voice));
+    setSelectedId(sessionId);
+  };
   const setNickname = useMutation(api.users.setNickname);
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState("");
@@ -2865,6 +2897,7 @@ function AppShell({
   // conversation on screen.
   useEffect(() => {
     setSelectedId(null);
+    setAutoVoice(false);
     setEditingName(false);
   }, [userId]);
 
@@ -2969,11 +3002,15 @@ function AppShell({
         ) : selectedId ? (
           <SessionView
             sessionId={selectedId}
-            onBack={() => setSelectedId(null)}
+            autoVoice={autoVoice}
+            onBack={() => {
+              setSelectedId(null);
+              setAutoVoice(false);
+            }}
             onToast={setToast}
           />
         ) : (
-          <Landing user={user} onCreated={setSelectedId} onToast={setToast} />
+          <Landing user={user} onCreated={openSession} onToast={setToast} />
         )}
       </main>
       {toast && (
