@@ -446,6 +446,40 @@ export const deleteMemory = mutation({
   },
 });
 
+/** “改一下这条”：fix a remembered fact without throwing it away. */
+export const updateMemory = mutation({
+  args: { memoryId: v.id("memories"), text: v.string() },
+  handler: async (ctx, args) => {
+    const memory = await ctx.db.get(args.memoryId);
+    if (!memory) throw new Error("找不到这条记忆");
+    await assertCanAccessUser(ctx, memory.userId);
+    const text = args.text.trim().slice(0, 200);
+    if (!text) throw new Error("记忆不能为空");
+    if (text === memory.text) return;
+    await ctx.db.patch(args.memoryId, { text });
+    // Keep Supermemory in step: forget the old wording, store the new one.
+    await ctx.scheduler.runAfter(0, internal.memorySync.syncMemoryAfterEdit, {
+      namespace: memory.userId,
+      memoryId: args.memoryId,
+      oldText: memory.text,
+      ...(memory.supermemoryId ? { oldDocumentId: memory.supermemoryId } : {}),
+      newText: text,
+    });
+  },
+});
+
+/** Change the persona of a live conversation (the friend can change its mood). */
+export const setPersona = mutation({
+  args: { sessionId: v.id("sessions"), persona: personaValidator },
+  handler: async (ctx, args) => {
+    const session = await assertCanAccessSession(ctx, args.sessionId);
+    if (!session) throw new Error("找不到这场会话");
+    if (session.status !== "live") throw new Error("这场已经结束了");
+    if (session.persona === args.persona) return;
+    await ctx.db.patch(args.sessionId, { persona: args.persona });
+  },
+});
+
 /** Store a follow-up topic the agent will bring up when the user is quiet. */
 export const createTopic = internalMutation({
   args: {

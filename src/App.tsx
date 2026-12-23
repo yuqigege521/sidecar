@@ -1559,8 +1559,12 @@ function MemoriesPanel({
 }) {
   const memories = useQuery(api.sidecar.listMemories, { userId });
   const deleteMemory = useMutation(api.sidecar.deleteMemory);
+  const updateMemory = useMutation(api.sidecar.updateMemory);
   const clearMyData = useMutation(api.sidecar.clearMyData);
   const [open, setOpen] = useState(false);
+  const [editingId, setEditingId] = useState<Id<"memories"> | null>(null);
+  const [editDraft, setEditDraft] = useState("");
+  const [savingEdit, setSavingEdit] = useState(false);
   const [confirmingClear, setConfirmingClear] = useState(false);
   const [clearing, setClearing] = useState(false);
   const list = memories ?? [];
@@ -1609,29 +1613,88 @@ function MemoriesPanel({
               还没有记忆。聊聊你自己，它会慢慢记住。
             </p>
           )}
-          {list.map((memory) => (
-            <div
-              key={memory._id}
-              className="flex items-start gap-2.5 rounded-2xl border border-[#ece7dd] bg-white px-3 py-2 text-xs text-[#22252b]"
-            >
-              <span
-                className={`mt-0.5 shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${kindColor(memory.kind)}`}
+          {list.map((memory) =>
+            editingId === memory._id ? (
+              <form
+                key={memory._id}
+                className="flex items-start gap-2.5 rounded-2xl border border-[#101114] bg-white px-3 py-2 text-xs text-[#22252b]"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  if (savingEdit) return;
+                  const next = editDraft.trim();
+                  if (!next) return;
+                  setSavingEdit(true);
+                  void updateMemory({ memoryId: memory._id, text: next })
+                    .then(() => {
+                      setEditingId(null);
+                    })
+                    .finally(() => setSavingEdit(false));
+                }}
               >
-                {kindLabel(memory.kind)}
-              </span>
-              <span className="min-w-0 flex-1 break-words leading-relaxed">
-                {memory.text}
-              </span>
-              <button
-                onClick={() => void deleteMemory({ memoryId: memory._id })}
-                className="shrink-0 text-[#b3ac9e] transition hover:text-rose-600"
-                title="忘掉这条"
-                aria-label="忘掉这条记忆"
+                <span
+                  className={`mt-0.5 shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${kindColor(memory.kind)}`}
+                >
+                  {kindLabel(memory.kind)}
+                </span>
+                <input
+                  autoFocus
+                  value={editDraft}
+                  onChange={(event) => setEditDraft(event.target.value)}
+                  maxLength={200}
+                  aria-label="修改这条记忆"
+                  className="min-w-0 flex-1 rounded-lg border border-[#ddd6ca] bg-white px-2 py-1 text-xs text-[#101114] focus:border-[#101114] focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={savingEdit || !editDraft.trim()}
+                  className="shrink-0 rounded-full bg-[#101114] px-2 py-0.5 text-[10px] font-medium text-white disabled:opacity-40"
+                >
+                  {savingEdit ? "…" : "保存"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditingId(null)}
+                  className="shrink-0 rounded-full border border-[#e3ddd2] bg-white px-2 py-0.5 text-[10px] font-medium text-[#6b6e76]"
+                >
+                  取消
+                </button>
+              </form>
+            ) : (
+              <div
+                key={memory._id}
+                className="flex items-start gap-2.5 rounded-2xl border border-[#ece7dd] bg-white px-3 py-2 text-xs text-[#22252b]"
               >
-                <CloseIcon size={13} />
-              </button>
-            </div>
-          ))}
+                <span
+                  className={`mt-0.5 shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${kindColor(memory.kind)}`}
+                >
+                  {kindLabel(memory.kind)}
+                </span>
+                <span className="min-w-0 flex-1 break-words leading-relaxed">
+                  {memory.text}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditDraft(memory.text);
+                    setEditingId(memory._id);
+                  }}
+                  className="shrink-0 rounded-full px-1.5 text-[10px] text-[#8a867c] transition hover:text-[#101114]"
+                  title="改一下这条"
+                  aria-label="改一下这条记忆"
+                >
+                  改
+                </button>
+                <button
+                  onClick={() => void deleteMemory({ memoryId: memory._id })}
+                  className="shrink-0 text-[#b3ac9e] transition hover:text-rose-600"
+                  title="忘掉这条"
+                  aria-label="忘掉这条记忆"
+                >
+                  <CloseIcon size={13} />
+                </button>
+              </div>
+            ),
+          )}
           <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[#ece7dd] pt-3">
             <span className="text-[10px] leading-relaxed text-[#9a958a]">
               截图 24 小时后自动删除；也可以一键清空所有对话、截图、记忆和话题
@@ -1996,7 +2059,9 @@ function SessionView({
 }) {
   const session = useQuery(api.sidecar.getSession, { sessionId });
   const endSession = useMutation(api.sidecar.endSession);
+  const setPersona = useMutation(api.sidecar.setPersona);
   const suggestNow = useAction(api.proactive.suggestNow);
+  const [switchingPersona, setSwitchingPersona] = useState(false);
   const [ending, setEnding] = useState(false);
   const [suggesting, setSuggesting] = useState(false);
 
@@ -2027,10 +2092,43 @@ function SessionView({
           ← 返回
         </button>
         <h1 className="display text-2xl sm:text-[30px]">{session.title}</h1>
-        <span className="inline-flex items-center gap-1.5 text-xs text-[#5b5e66]">
-          <Orb size={18} pal={PERSONA_PAL[session.persona]} />
-          {meta.label}
-        </span>
+        {live ? (
+          <label className="inline-flex items-center gap-1.5 text-xs text-[#5b5e66]">
+            <Orb size={18} pal={PERSONA_PAL[session.persona]} />
+            <span className="sr-only">切换人格</span>
+            <select
+              value={session.persona}
+              disabled={switchingPersona}
+              aria-label="切换人格"
+              title="换个人格陪你聊"
+              onChange={async (event) => {
+                setSwitchingPersona(true);
+                try {
+                  await setPersona({
+                    sessionId,
+                    persona: event.target.value as PersonaId,
+                  });
+                } catch (error) {
+                  onToast(`切换人格失败：${errorMessage(error)}`);
+                } finally {
+                  setSwitchingPersona(false);
+                }
+              }}
+              className="cursor-pointer appearance-none rounded-full border border-[#e3ddd2] bg-white px-2.5 py-1 text-xs text-[#4b4f57] transition hover:border-[#101114] focus:border-[#101114] focus:outline-none"
+            >
+              {PERSONAS.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : (
+          <span className="inline-flex items-center gap-1.5 text-xs text-[#5b5e66]">
+            <Orb size={18} pal={PERSONA_PAL[session.persona]} />
+            {meta.label}
+          </span>
+        )}
         <span
           className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium ${
             live

@@ -14,6 +14,7 @@ import type * as cleanup from "../cleanup.js";
 import type * as crons from "../crons.js";
 import type * as http from "../http.js";
 import type * as llm from "../llm.js";
+import type * as memorySync from "../memorySync.js";
 import type * as memoryText from "../memoryText.js";
 import type * as parse from "../parse.js";
 import type * as proactive from "../proactive.js";
@@ -41,6 +42,7 @@ declare const fullApi: ApiFromModules<{
   crons: typeof crons;
   http: typeof http;
   llm: typeof llm;
+  memorySync: typeof memorySync;
   memoryText: typeof memoryText;
   parse: typeof parse;
   proactive: typeof proactive;

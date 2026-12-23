@@ -480,6 +480,72 @@ describe("sessions and remarks", () => {
   });
 });
 
+describe("memory edit + persona switch", () => {
+  it("updateMemory rewrites the text, trims it, rejects blanks and keeps authz", async () => {
+    const t = makeT();
+    const alice = t.withIdentity({ subject: "user_EDIT_A", name: "Alice" });
+    const aliceId = await alice.mutation(api.users.loginWithWorkos, {});
+    const bob = t.withIdentity({ subject: "user_EDIT_B", name: "Bob" });
+    await bob.mutation(api.users.loginWithWorkos, {});
+    const memoryId = await t.run(async (ctx) =>
+      ctx.db.insert("memories", {
+        userId: aliceId,
+        text: "喜欢手冲咖啡",
+        kind: "preference",
+        source: "chat",
+        createdAt: Date.now(),
+      }),
+    );
+
+    await expect(
+      alice.mutation(api.sidecar.updateMemory, { memoryId, text: "   " }),
+    ).rejects.toThrow(/不能为空/);
+    await expect(
+      bob.mutation(api.sidecar.updateMemory, { memoryId, text: "Hacked" }),
+    ).rejects.toThrow();
+    await expect(
+      t.mutation(api.sidecar.updateMemory, { memoryId, text: "Anon" }),
+    ).rejects.toThrow();
+
+    await alice.mutation(api.sidecar.updateMemory, {
+      memoryId,
+      text: "  喜欢浅烘的手冲咖啡  ",
+    });
+    const mine = await alice.query(api.sidecar.listMemories, { userId: aliceId });
+    expect(mine[0].text).toBe("喜欢浅烘的手冲咖啡");
+    await alice.mutation(api.sidecar.updateMemory, {
+      memoryId,
+      text: "长".repeat(300),
+    });
+    const after = await alice.query(api.sidecar.listMemories, { userId: aliceId });
+    expect(after[0].text).toHaveLength(200);
+    await expect(
+      alice.mutation(api.sidecar.updateMemory, {
+        memoryId: "nonexistent" as typeof memoryId,
+        text: "x",
+      }),
+    ).rejects.toThrow();
+  });
+
+  it("setPersona changes a live conversation's persona but not an ended one", async () => {
+    const t = makeT();
+    const userId = await makeUser(t, "dev-persona", "阿泽");
+    const sessionId = await makeSession(t, userId);
+    await t.mutation(api.sidecar.setPersona, { sessionId, persona: "roast" });
+    expect((await t.query(api.sidecar.getSession, { sessionId }))?.persona).toBe(
+      "roast",
+    );
+    await t.mutation(api.sidecar.setPersona, { sessionId, persona: "roast" });
+    expect((await t.query(api.sidecar.getSession, { sessionId }))?.persona).toBe(
+      "roast",
+    );
+    const ended = await makeSession(t, userId, "ended");
+    await expect(
+      t.mutation(api.sidecar.setPersona, { sessionId: ended, persona: "coach" }),
+    ).rejects.toThrow(/结束/);
+  });
+});
+
 describe("latestRemark (home-page notice)", () => {
   it("returns the newest agent line, skipping user lines, errors and scorecards", async () => {
     const s = await test_latestRemark();
