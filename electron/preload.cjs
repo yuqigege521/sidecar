@@ -12,5 +12,7 @@ contextBridge.exposeInMainWorld("sidecarDesktop", {
     return () => ipcRenderer.removeListener("sidecar:capture", listener);
   },
   /** Draw a temporary ring on the primary screen around a normalized box. */
-  point: (focus, text) => ipcRenderer.send("sidecar:point", { focus, text }),
+  point: (focus, text, color) => ipcRenderer.send("sidecar:point", { focus, text, color }),
+  /** Show the unread count in the tray tooltip (0 clears it). */
+  setUnread: (count) => ipcRenderer.send("sidecar:unread", count),
 });

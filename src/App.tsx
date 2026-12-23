@@ -44,6 +44,14 @@ const PERSONA_PAL: Record<PersonaId, string> = {
   coach: "pal-coach",
 };
 
+// Ring colour for the desktop pointer overlay, one per persona.
+const PERSONA_RING: Record<PersonaId, string> = {
+  friend: "#8b5cf6",
+  roast: "#f43f5e",
+  commentator: "#0ea5e9",
+  coach: "#22c55e",
+};
+
 const PERSONA_PITCH: Record<PersonaId, number> = {
   friend: 1.0,
   roast: 1.0,
@@ -150,6 +158,7 @@ function notifyBackground(text: string) {
   if (typeof document === "undefined" || !document.hidden) return;
   unreadCount += 1;
   document.title = `（${unreadCount}）Sidecar 旁白`;
+  getDesktopBridge()?.setUnread?.(unreadCount);
   try {
     if (
       typeof Notification !== "undefined" &&
@@ -183,6 +192,7 @@ function ensureNotifyPermission() {
 function clearUnread() {
   unreadCount = 0;
   if (typeof document !== "undefined") document.title = BASE_TITLE;
+  getDesktopBridge()?.setUnread?.(0);
 }
 
 /**
@@ -1182,10 +1192,12 @@ function RemarkShot({
   url,
   focus,
   text,
+  ringColor,
 }: {
   url: string;
   focus?: FocusBox;
   text: string;
+  ringColor?: string;
 }) {
   const [zoom, setZoom] = useState(false);
   const [desktop] = useState<DesktopBridge | null>(() => getDesktopBridge());
@@ -1210,7 +1222,7 @@ function RemarkShot({
         {canPoint && (
           <button
             type="button"
-            onClick={() => desktop?.point?.(focus as FocusBox, text)}
+            onClick={() => desktop?.point?.(focus as FocusBox, text, ringColor)}
             className="rounded-full border border-rose-200 bg-white px-2.5 py-1 text-[11px] font-medium text-rose-600 transition hover:border-rose-400"
           >
             在屏幕上指出来
@@ -1337,6 +1349,7 @@ function RemarkCard({
             url={snapshotUrl}
             focus={(remark as { focus?: FocusBox }).focus}
             text={displayText}
+            ringColor={PERSONA_RING[persona]}
           />
         )}
       </div>
@@ -1395,7 +1408,13 @@ function Feed({
         void speakText(remark.text, session.persona, ttsSpeak);
         // Desktop app: draw a ring on the real screen where the remark points.
         const focus = (remark as { focus?: FocusBox }).focus;
-        if (focus) getDesktopBridge()?.point?.(focus, remark.text);
+        if (focus) {
+          getDesktopBridge()?.point?.(
+            focus,
+            remark.text,
+            PERSONA_RING[session.persona],
+          );
+        }
       }
       if (remark.role === "agent" && !remark.text.startsWith("⚠️")) {
         notifyBackground(remark.text);

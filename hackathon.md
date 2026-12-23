@@ -13,7 +13,7 @@
 - **Auth:** WorkOS
 - **AI models:** gpt-4o-mini (code default in `convex/llm.ts`; the deployment picks the real model through `OPENAI_MODEL`)
 - **Started:** 2026-12-22T21:10:58Z
-- **Last updated:** 2026-12-23T14:15:00Z
+- **Last updated:** 2026-12-23T14:25:00Z
 
 ## Partner evidence
 
@@ -105,3 +105,6 @@ Quiet hours were switchable but stuck at 23:00–08:00; the proactive menu now s
 
 ### 2026-12-23
 Two more functional gaps closed: (1) **edit a memory in place** — the “它记得的你” panel now has a “改” button per row (inline input + 保存/取消); the new `sidecar.updateMemory` mutation trims/clips to 200 chars, rejects blanks, enforces authz, and schedules `memorySync.syncMemoryAfterEdit` (forget the old wording in Supermemory by document id or semantic query, remember the new one, store the new id so a later delete can find it). (2) **switch persona mid-conversation** — the header's persona label in a live session is now a select (老友/损友/解说员/教练) backed by `sidecar.setPersona` (live sessions only, same authz), so the friend can change its mood without starting a new chat. 111 tests pass (new: updateMemory authz/trim/clip/blank and setPersona live-vs-ended); backend deployed, frontend rebuilt and published (`convex/sidecar.ts`, `convex/memorySync.ts`, `convex/sidecar.test.ts`, `src/App.tsx`, `README.md`).
+
+### 2026-12-23
+Desktop refinements: the pointer overlay ring now takes the persona's colour (`PERSONA_RING` in `src/App.tsx` passes a `color` through `window.sidecarDesktop.point` → `sidecar:point` → `showPoint`; `overlay.html` uses a `--ring-color` var with `color-mix` shadows), and the tray tooltip shows the unread count (“Sidecar 旁白 — N 条未读”) via a new `setUnread` bridge → `sidecar:unread` IPC → `setTrayUnread` in `main.cjs` (bumped by `notifyBackground`, cleared by `clearUnread`). Frontend rebuilt and published; `--smoke-point` still draws 25,600 pixels on 1920×1080 (`electron/main.cjs`, `electron/preload.cjs`, `electron/overlay.html`, `src/lib/desktop.ts`, `src/App.tsx`, `README.md`).

@@ -188,7 +188,7 @@ npm run electron:dist    # build a portable Windows exe into release/   # (win-u
 
 - Tray icon: show/hide, “让它看一眼屏幕”, open web version, **开机自动启动** (login item, starts with `--hidden` straight into the tray), quit; closing the window keeps it in the tray.
 - Global hotkeys: `Ctrl+Shift+Space` captures the primary screen (via `desktopCapturer`, no browser picker) and sends it to the agent; `Ctrl+Shift+M` toggles the window.
-- Pointing: when a spoken screen remark has a focus box, the main process shows a click-through transparent window over the primary display with a ring + the remark caption (fades after ~3.5 s). `npm run electron:smoke` covers capture; `electron.exe . --smoke-point` checks the overlay draws pixels.
+- Pointing: when a spoken screen remark has a focus box, the main process shows a click-through transparent window over the primary display with a ring + the remark caption (fades after ~3.5 s). The ring takes the persona's colour (老友 violet, 损友 rose, 解说员 sky, 教练 green). `npm run electron:smoke` covers capture; `electron.exe . --smoke-point` checks the overlay draws pixels. The tray tooltip shows “N 条未读” while replies land in the background (`window.sidecarDesktop.setUnread`).
 - In Electron the ScreenPanel detects `window.sidecarDesktop` and shows a 桌面模式 badge; the auto cadence works without sharing first.
 
 ## Build Break log

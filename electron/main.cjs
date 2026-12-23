@@ -43,6 +43,7 @@ let win = null;
 let tray = null;
 let pointerWin = null;
 let pointerTimer = null;
+let unreadCount = 0;
 let quitting = false;
 
 /** Capture the primary screen as a JPEG data URL (no picker dialog). */
@@ -156,9 +157,14 @@ function showPoint(payload) {
     };
     const text =
       typeof payload.text === "string" ? payload.text.trim().slice(0, 80) : "";
+    // Optional ring colour (#rrggbb) so the ring can match the persona.
+    const color =
+      typeof payload.color === "string" && /^#[0-9a-fA-F]{6}$/.test(payload.color)
+        ? payload.color
+        : undefined;
     const send = () => {
       if (overlay.isDestroyed()) return;
-      overlay.webContents.send("pointer:show", { rect, text });
+      overlay.webContents.send("pointer:show", { rect, text, color });
       overlay.showInactive();
       if (pointerTimer) clearTimeout(pointerTimer);
       pointerTimer = setTimeout(() => {
@@ -173,6 +179,17 @@ function showPoint(payload) {
   } catch (error) {
     console.error("showPoint failed:", error);
   }
+}
+
+/** Tray tooltip shows the unread count (the window's title bar is hidden). */
+function setTrayUnread(count) {
+  unreadCount = Math.max(0, Math.floor(Number(count) || 0));
+  if (!tray) return;
+  tray.setToolTip(
+    unreadCount > 0
+      ? `Sidecar 旁白 — ${unreadCount} 条未读`
+      : "Sidecar 旁白 — 看得见你屏幕的语音搭子",
+  );
 }
 
 function toggleWindow() {
@@ -351,6 +368,7 @@ if (!gotLock) {
       }
     });
     ipcMain.on("sidecar:point", (_event, payload) => showPoint(payload));
+    ipcMain.on("sidecar:unread", (_event, count) => setTrayUnread(count));
     createWindow();
     if (!SMOKE && !SMOKE_POINT) {
       createTray();

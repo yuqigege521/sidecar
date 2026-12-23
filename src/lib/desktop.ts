@@ -10,7 +10,9 @@ export type DesktopBridge = {
   /** Subscribe to captures triggered by the global hotkey / tray menu. */
   onCapture: (callback: (dataUrl: string) => void) => () => void;
   /** Draw a temporary ring on the primary screen around a normalized box. */
-  point?: (focus: FocusBox, text?: string) => void;
+  point?: (focus: FocusBox, text?: string, color?: string) => void;
+  /** Show the unread count in the tray tooltip (0 clears it). */
+  setUnread?: (count: number) => void;
 };
 
 export function getDesktopBridge(): DesktopBridge | null {
