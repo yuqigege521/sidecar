@@ -1012,7 +1012,7 @@ function RemarkCard({
   snapshotUrl,
   persona,
 }: {
-  remark: Doc<"remarks">;
+  remark: Doc<"remarks"> & { snapshotUrl?: string | null };
   snapshotUrl?: string | null;
   persona: PersonaId;
 }) {
@@ -1129,8 +1129,14 @@ function Feed({
     if (!remarks) return;
     const state = spokenRef.current;
     if (state.sessionId !== session._id) {
+      // Opening a conversation that already has history: treat what is already
+      // there as read, so only lines arriving from now on are spoken aloud.
       state.sessionId = session._id;
-      state.lastCreatedAt = 0;
+      state.lastCreatedAt = remarks.reduce(
+        (max, remark) => Math.max(max, remark.createdAt),
+        0,
+      );
+      return;
     }
     for (const remark of remarks) {
       if (remark.createdAt <= state.lastCreatedAt) continue;
@@ -1225,18 +1231,25 @@ function Feed({
             </p>
           </div>
         )}
-        {shown.map((remark) => (
-          <RemarkCard
-            key={remark._id}
-            remark={remark}
-            persona={session.persona}
-            snapshotUrl={
-              remark.snapshotId
-                ? snapshotUrls.get(remark.snapshotId)
-                : undefined
-            }
-          />
-        ))}
+        {shown.map((remark) => {
+          // Remarks from listRemarks carry their own snapshot URL; search hits
+          // fall back to the snapshot strip map.
+          const direct = (remark as { snapshotUrl?: string | null })
+            .snapshotUrl;
+          return (
+            <RemarkCard
+              key={remark._id}
+              remark={remark}
+              persona={session.persona}
+              snapshotUrl={
+                direct ??
+                (remark.snapshotId
+                  ? snapshotUrls.get(remark.snapshotId)
+                  : undefined)
+              }
+            />
+          );
+        })}
       </div>
       {snapshots && snapshots.length > 0 && (
         <div className="mt-4 flex items-center gap-2 overflow-x-auto border-t border-[#ece7dd] pt-3">
@@ -1540,6 +1553,14 @@ function VoiceChatPanel({
     setStatus("idle");
     stopSpeaking();
   };
+
+  // Ending the conversation stops the microphone stream too.
+  useEffect(() => {
+    if (live) return;
+    stopRef.current?.();
+    setStatus("idle");
+    stopSpeaking();
+  }, [live]);
 
   const statusText =
     status === "listening"
@@ -2012,13 +2033,22 @@ function AppShell({
   user,
   gate,
   onSignOut,
+  loading,
 }: {
   user: Doc<"users"> | null | undefined;
   gate: Gate;
   onSignOut?: () => void;
+  loading?: React.ReactNode;
 }) {
   const [selectedId, setSelectedId] = useState<Id<"sessions"> | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const userId = user?._id ?? null;
+
+  // Switching accounts (or signing out) must not leave the previous user's
+  // conversation on screen.
+  useEffect(() => {
+    setSelectedId(null);
+  }, [userId]);
 
   useEffect(() => {
     if (!toast) return;
@@ -2061,7 +2091,9 @@ function AppShell({
       </header>
       <main className="relative z-10">
         {user === undefined ? (
-          <p className="p-10 text-center text-sm text-[#8a867c]">加载中…</p>
+          (loading ?? (
+            <p className="p-10 text-center text-sm text-[#8a867c]">加载中…</p>
+          ))
         ) : user === null ? (
           gate
         ) : selectedId ? (
@@ -2162,25 +2194,60 @@ function WorkosRoot() {
   const { isLoading: convexLoading, isAuthenticated } = useConvexAuth();
   const me = useQuery(api.users.me, isAuthenticated ? {} : "skip");
   const loginWithWorkos = useMutation(api.users.loginWithWorkos);
-  const claimingRef = useRef(false);
+  const [claimAttempt, setClaimAttempt] = useState(0);
+  const [claimError, setClaimError] = useState<string | null>(null);
 
   // First sign-in: create the Convex user row for this WorkOS identity.
   const claiming = isAuthenticated && me === null;
   useEffect(() => {
-    if (!claiming || claimingRef.current) return;
-    claimingRef.current = true;
-    void loginWithWorkos({})
-      .catch(() => undefined)
-      .finally(() => {
-        claimingRef.current = false;
-      });
-  }, [claiming, loginWithWorkos]);
+    if (!claiming) {
+      setClaimError(null);
+      return;
+    }
+    let cancelled = false;
+    let retries = 0;
+    let timer: number | undefined;
+    const run = async () => {
+      try {
+        await loginWithWorkos({});
+      } catch (error) {
+        if (cancelled) return;
+        retries += 1;
+        if (retries >= 4) setClaimError(errorMessage(error));
+        else timer = window.setTimeout(() => void run(), 1200 * retries);
+      }
+    };
+    void run();
+    return () => {
+      cancelled = true;
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [claiming, loginWithWorkos, claimAttempt]);
 
   let user: Doc<"users"> | null | undefined;
   if (authLoading || convexLoading) user = undefined;
   else if (!isAuthenticated) user = null;
   else if (me === undefined || me === null) user = undefined;
   else user = me;
+
+  const loading =
+    claimError && claiming ? (
+      <div className="mx-auto flex min-h-[40vh] flex-col items-center justify-center gap-3 px-4 text-center">
+        <p className="text-sm text-[#5b5e66]">
+          登录成功了，但还没把账号建好：{claimError}
+        </p>
+        <button
+          type="button"
+          onClick={() => {
+            setClaimError(null);
+            setClaimAttempt((attempt) => attempt + 1);
+          }}
+          className="btn-dark px-5 py-2 text-sm"
+        >
+          重试
+        </button>
+      </div>
+    ) : undefined;
 
   const gate = (
     <GateHero>
@@ -2206,6 +2273,7 @@ function WorkosRoot() {
     <AppShell
       user={user}
       gate={gate}
+      loading={loading}
       onSignOut={() => {
         void signOut();
       }}

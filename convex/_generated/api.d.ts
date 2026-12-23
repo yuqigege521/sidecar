@@ -9,6 +9,7 @@
  */
 
 import type * as ai from "../ai.js";
+import type * as authz from "../authz.js";
 import type * as crons from "../crons.js";
 import type * as http from "../http.js";
 import type * as llm from "../llm.js";
@@ -31,6 +32,7 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   ai: typeof ai;
+  authz: typeof authz;
   crons: typeof crons;
   http: typeof http;
   llm: typeof llm;

@@ -61,6 +61,12 @@ export const listen = action({
     if (!blob) throw new Error("找不到这段录音");
     const audio = Buffer.from(await blob.arrayBuffer());
     if (audio.byteLength === 0) throw new Error("这段录音是空的");
+    // The clip was only uploaded so this action could read it.
+    try {
+      await ctx.storage.delete(args.storageId);
+    } catch {
+      // best-effort cleanup
+    }
 
     const uploadResponse = await fetch(`${ASSEMBLYAI_BASE}/upload`, {
       method: "POST",

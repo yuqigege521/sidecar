@@ -2,12 +2,14 @@
 // at https://<deployment>.convex.site via HTTP actions.
 //
 // Usage: npm run build && npm run publish-site
-// Needs VITE_CONVEX_URL (or CONVEX_URL) in the environment or .env.local.
+// Needs VITE_CONVEX_URL (or CONVEX_URL) in the environment or .env.local, and
+// CONVEX_DEPLOY_KEY (dashboard → Settings → Deploy keys) because the site file
+// functions are internal — only the deploy key can change what the site serves.
+// The internal functions are called through `npx convex run`, which uses that key.
 
 import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { join, relative, sep } from "node:path";
-import { ConvexHttpClient } from "convex/browser";
-import { makeFunctionReference } from "convex/server";
 
 const CONTENT_TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -41,6 +43,43 @@ function collectFiles(dir) {
   return out;
 }
 
+const stripAnsi = (text) => text.replace(/\x1b\[[0-9;]*[A-Za-z]/g, "");
+
+/** Run a Convex function through the CLI (uses CONVEX_DEPLOY_KEY from the env). */
+function runFunction(path, args) {
+  const json = JSON.stringify(args ?? {});
+  let result;
+  if (process.platform === "win32") {
+    const quoted = `"${json.replace(/"/g, '\\"')}"`;
+    result = spawnSync(`npx.cmd convex run ${path} ${quoted}`, {
+      cwd: process.cwd(),
+      env: process.env,
+      encoding: "utf8",
+      shell: true,
+      maxBuffer: 16 * 1024 * 1024,
+    });
+  } else {
+    result = spawnSync("npx", ["convex", "run", path, json], {
+      cwd: process.cwd(),
+      env: process.env,
+      encoding: "utf8",
+      maxBuffer: 16 * 1024 * 1024,
+    });
+  }
+  const stdout = stripAnsi(result.stdout || "").trim();
+  const stderr = stripAnsi(result.stderr || "").trim();
+  if (result.status !== 0) {
+    throw new Error(
+      `${path} failed: ${(stderr || stdout).split("\n").slice(-4).join(" ").slice(0, 400)}`,
+    );
+  }
+  try {
+    return JSON.parse(stdout);
+  } catch {
+    return stdout;
+  }
+}
+
 const distDir = join(process.cwd(), "dist");
 if (!existsSync(distDir)) {
   console.error("dist/ not found. Run `npm run build` first.");
@@ -53,12 +92,14 @@ if (!convexUrl) {
   console.error("Set VITE_CONVEX_URL (e.g. in .env.local) before publishing.");
   process.exit(1);
 }
-
-const client = new ConvexHttpClient(convexUrl, { url: convexUrl });
-const generateUploadUrl = makeFunctionReference("sidecar:generateUploadUrl");
-const registerFile = makeFunctionReference("site:registerFile");
-const listFiles = makeFunctionReference("site:listFiles");
-const removeFile = makeFunctionReference("site:removeFile");
+if (!env.CONVEX_DEPLOY_KEY) {
+  console.error(
+    "Set CONVEX_DEPLOY_KEY (dashboard → Settings → Deploy keys, or `npx convex deploy-key create`) before publishing:\n" +
+      "  the site file functions are internal, so only a deploy key can replace what the site serves.",
+  );
+  process.exit(1);
+}
+process.env.CONVEX_DEPLOY_KEY = env.CONVEX_DEPLOY_KEY;
 
 const files = collectFiles(distDir);
 const publishedPaths = new Set();
@@ -69,7 +110,7 @@ for (const file of files) {
   const ext = path.slice(path.lastIndexOf(".")).toLowerCase();
   const contentType = CONTENT_TYPES[ext] ?? "application/octet-stream";
   const blob = new Blob([readFileSync(file)], { type: contentType });
-  const uploadUrl = await client.mutation(generateUploadUrl, {});
+  const uploadUrl = runFunction("sidecar:generateUploadUrl", {});
   const response = await fetch(uploadUrl, {
     method: "POST",
     headers: { "Content-Type": contentType },
@@ -80,18 +121,20 @@ for (const file of files) {
     process.exit(1);
   }
   const { storageId } = await response.json();
-  await client.mutation(registerFile, { path, storageId, contentType });
+  runFunction("site:registerFile", { path, storageId, contentType });
   console.log(`published ${path} (${blob.size} bytes)`);
 }
 
 // Drop files from previous builds whose hashed names are no longer in dist/.
-const live = await client.query(listFiles, {});
+const live = runFunction("site:listFiles", {});
 for (const entry of live) {
   if (!publishedPaths.has(entry.path)) {
-    await client.mutation(removeFile, { fileId: entry._id });
+    runFunction("site:removeFile", { fileId: entry._id });
     console.log(`removed stale ${entry.path}`);
   }
 }
 
-const finalList = await client.query(listFiles, {});
-console.log(`done: ${finalList.length} files live at ${convexUrl.replace(".convex.cloud", ".convex.site")}/`);
+const finalList = runFunction("site:listFiles", {});
+console.log(
+  `done: ${finalList.length} files live at ${convexUrl.replace(".convex.cloud", ".convex.site")}/`,
+);

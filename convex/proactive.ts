@@ -6,6 +6,7 @@ import { internal } from "./_generated/api";
 import { action, internalAction, type ActionCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
 import { describeError, getChatModel, tryParseJson } from "./llm";
+import { assertCanAccessSessionFromAction } from "./authz";
 
 const TONE: Record<string, string> = {
   friend:
@@ -202,6 +203,7 @@ export const suggestNow = action({
       sessionId: args.sessionId,
     });
     if (!session) throw new Error("找不到这场会话");
+    await assertCanAccessSessionFromAction(ctx, session);
     if (session.status !== "live") throw new Error("这场已经结束了");
     const userId = session.userId;
     if (!userId) throw new Error("先登录再让它找话题");
@@ -248,6 +250,12 @@ export const tick = internalAction({
         { userId: user._id },
       );
       if (!session) continue;
+      // Don't butt in while the user is in the middle of a conversation.
+      const lastUser = await ctx.runQuery(
+        internal.sidecar.lastUserRemarkAtInternal,
+        { sessionId: session._id },
+      );
+      if (lastUser && now - lastUser < 3 * 60_000) continue;
       try {
         const memories = await gatherMemoryLines(ctx, user._id);
         const result = await composeProactive(ctx, {

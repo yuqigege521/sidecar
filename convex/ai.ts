@@ -351,17 +351,24 @@ export const replyToUser = internalAction({
 
       if (userId) {
         if (out.memories.length > 0) {
-          const inserted: string[] = await ctx.runMutation(
-            internal.sidecar.saveMemories,
-            { userId, items: out.memories },
-          );
-          for (const text of inserted) {
+          const inserted: Array<{ id: Id<"memories">; text: string }> =
+            await ctx.runMutation(internal.sidecar.saveMemories, {
+              userId,
+              items: out.memories,
+            });
+          for (const memory of inserted) {
             try {
-              await ctx.runAction(internal.supermemory.remember, {
+              const saved = await ctx.runAction(internal.supermemory.remember, {
                 namespace: userId,
-                content: text,
+                content: memory.text,
                 metadata: { source: "chat" },
               });
+              if (saved.ok && saved.id) {
+                await ctx.runMutation(internal.sidecar.setMemorySupermemoryId, {
+                  memoryId: memory.id,
+                  supermemoryId: saved.id,
+                });
+              }
             } catch {
               // Supermemory is optional
             }

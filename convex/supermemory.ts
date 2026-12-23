@@ -91,14 +91,61 @@ export const remember = internalAction({
     content: v.string(),
     metadata: v.optional(v.record(v.string(), v.string())),
   },
-  handler: async (_ctx, args): Promise<{ ok: boolean }> => {
+  handler: async (
+    _ctx,
+    args,
+  ): Promise<{ ok: boolean; id?: string }> => {
     if (!apiKey()) return { ok: false };
     try {
-      await call(`/ns/${encodeURIComponent(args.namespace)}/document`, {
+      const data = (await call(`/ns/${encodeURIComponent(args.namespace)}/document`, {
         content: args.content,
         ...(args.metadata ? { metadata: args.metadata } : {}),
-      });
-      return { ok: true };
+      })) as { id?: string };
+      const id = typeof data?.id === "string" ? data.id : undefined;
+      return id ? { ok: true, id } : { ok: true };
+    } catch {
+      return { ok: false };
+    }
+  },
+});
+
+/**
+ * Forget one memory: deletes the Supermemory document when its id is known,
+ * otherwise asks Supermemory to forget the closest matching memory by text.
+ * Fails soft — the local row is already gone by the time this runs.
+ */
+export const forget = internalAction({
+  args: {
+    namespace: v.string(),
+    documentId: v.optional(v.string()),
+    query: v.optional(v.string()),
+  },
+  handler: async (_ctx, args): Promise<{ ok: boolean }> => {
+    const key = apiKey();
+    if (!key) return { ok: false };
+    const base = `${BASE}/ns/${encodeURIComponent(args.namespace)}`;
+    const headers = {
+      authorization: `Bearer ${key}`,
+      "content-type": "application/json",
+    };
+    try {
+      if (args.documentId) {
+        const response = await fetch(`${base}/document`, {
+          method: "DELETE",
+          headers,
+          body: JSON.stringify({ ids: [args.documentId] }),
+        });
+        if (response.ok) return { ok: true };
+      }
+      if (args.query) {
+        const response = await fetch(`${base}/memories/semantic`, {
+          method: "DELETE",
+          headers,
+          body: JSON.stringify({ query: args.query, dryRun: false }),
+        });
+        return { ok: response.ok };
+      }
+      return { ok: false };
     } catch {
       return { ok: false };
     }

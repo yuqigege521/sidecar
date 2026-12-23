@@ -139,7 +139,7 @@ describe("memories", () => {
       ],
     });
     expect(inserted).toHaveLength(2);
-    expect(inserted[1].length).toBe(200);
+    expect(inserted[1].text.length).toBe(200);
 
     const again = await t.mutation(internal.sidecar.saveMemories, {
       userId,
@@ -200,17 +200,81 @@ describe("topics", () => {
 });
 
 describe("sessions and remarks", () => {
-  it("listSessions returns newest first and can filter by user", async () => {
+  it("listSessions returns one user's sessions newest first", async () => {
     const t = convexTest(schema, modules);
     const a = await makeUser(t, "dev-a", "A");
     const b = await makeUser(t, "dev-b", "B");
     const s1 = await makeSession(t, a);
     const s2 = await makeSession(t, b);
-    const all = await t.query(api.sidecar.listSessions, {});
-    expect(all).toHaveLength(2);
+    const s1b = await t.run(async (ctx) =>
+      ctx.db.insert("sessions", {
+        title: "后开的一场",
+        persona: "friend",
+        status: "live",
+        threadId: "thread-later",
+        startedAt: Date.now() + 1000,
+        userId: a,
+      }),
+    );
     const onlyA = await t.query(api.sidecar.listSessions, { userId: a });
-    expect(onlyA.map((s) => s._id)).toEqual([s1]);
+    expect(onlyA.map((s) => s._id)).toEqual([s1b, s1]);
     expect(onlyA.some((s) => s._id === s2)).toBe(false);
+    const onlyB = await t.query(api.sidecar.listSessions, { userId: b });
+    expect(onlyB.map((s) => s._id)).toEqual([s2]);
+  });
+
+  it("keeps a WorkOS account's memories, sessions and remarks to that identity", async () => {
+    const t = convexTest(schema, modules);
+    const alice = t.withIdentity({ subject: "user_ALICE", name: "Alice" });
+    const aliceId = await alice.mutation(api.users.loginWithWorkos, {});
+    const bob = t.withIdentity({ subject: "user_BOB", name: "Bob" });
+    await bob.mutation(api.users.loginWithWorkos, {});
+
+    const sessionId = await makeSession(t, aliceId);
+    await t.mutation(internal.sidecar.addUserRemark, { sessionId, text: "Alice 的秘密" });
+    const memoryId = await t.run(async (ctx) =>
+      ctx.db.insert("memories", {
+        userId: aliceId,
+        text: "Alice 喜欢手冲咖啡",
+        kind: "preference",
+        source: "chat",
+        createdAt: Date.now(),
+      }),
+    );
+
+    // Anonymous (device-style) calls and another WorkOS identity are refused.
+    await expect(t.query(api.sidecar.listMemories, { userId: aliceId })).rejects.toThrow();
+    await expect(t.query(api.sidecar.listSessions, { userId: aliceId })).rejects.toThrow();
+    await expect(t.query(api.sidecar.getSession, { sessionId })).rejects.toThrow();
+    await expect(t.query(api.sidecar.listRemarks, { sessionId })).rejects.toThrow();
+    await expect(t.mutation(api.sidecar.deleteSession, { sessionId })).rejects.toThrow();
+    await expect(t.mutation(api.users.setProactive, { userId: aliceId, enabled: false })).rejects.toThrow();
+    await expect(bob.query(api.sidecar.listMemories, { userId: aliceId })).rejects.toThrow();
+    await expect(bob.query(api.sidecar.listRemarks, { sessionId })).rejects.toThrow();
+    await expect(bob.mutation(api.sidecar.deleteMemory, { memoryId })).rejects.toThrow();
+    await expect(t.mutation(api.sidecar.deleteMemory, { memoryId })).rejects.toThrow();
+
+    // The owner can read and delete their own data.
+    expect((await alice.query(api.sidecar.listMemories, { userId: aliceId })).map((m) => m.text)).toEqual([
+      "Alice 喜欢手冲咖啡",
+    ]);
+    expect((await alice.query(api.sidecar.listRemarks, { sessionId })).map((r) => r.text)).toEqual([
+      "Alice 的秘密",
+    ]);
+    expect((await alice.query(api.sidecar.getSession, { sessionId }))?._id).toBe(sessionId);
+    await alice.mutation(api.users.setProactive, { userId: aliceId, enabled: false });
+    await alice.mutation(api.sidecar.deleteMemory, { memoryId });
+    expect(await alice.query(api.sidecar.listMemories, { userId: aliceId })).toEqual([]);
+  });
+
+  it("device-mode users (no WorkOS identity) keep working without an account", async () => {
+    const t = convexTest(schema, modules);
+    const userId = await makeUser(t, "dev-a", "阿泽");
+    const sessionId = await makeSession(t, userId);
+    expect(await t.query(api.sidecar.listSessions, { userId })).toHaveLength(1);
+    expect((await t.query(api.sidecar.getSession, { sessionId }))?._id).toBe(sessionId);
+    expect(await t.query(api.sidecar.listRemarks, { sessionId })).toEqual([]);
+    await t.mutation(api.users.setProactive, { userId, enabled: false });
   });
 
   it("getLatestLiveSessionInternal skips ended sessions", async () => {
@@ -223,6 +287,96 @@ describe("sessions and remarks", () => {
     const live = await makeSession(t, userId, "live");
     const found = await t.query(internal.sidecar.getLatestLiveSessionInternal, { userId });
     expect(found?._id).toBe(live);
+  });
+
+  it("ensureSession reuses the live session but applies a new persona and title", async () => {
+    const t = convexTest(schema, modules);
+    const userId = await makeUser(t, "dev-a", "A");
+    const live = await makeSession(t, userId, "live");
+    const again = await t.mutation(api.sidecar.ensureSession, {
+      userId,
+      persona: "roast",
+      title: "深夜吐槽",
+    });
+    expect(again).toBe(live);
+    let session = await t.query(api.sidecar.getSession, { sessionId: live });
+    expect(session?.persona).toBe("roast");
+    expect(session?.title).toBe("深夜吐槽");
+    // Without a title the existing one stays.
+    await t.mutation(api.sidecar.ensureSession, { userId, persona: "coach" });
+    session = await t.query(api.sidecar.getSession, { sessionId: live });
+    expect(session?.persona).toBe("coach");
+    expect(session?.title).toBe("深夜吐槽");
+  });
+
+  it("lastUserRemarkAtInternal reports the newest user message only", async () => {
+    const t = convexTest(schema, modules);
+    const userId = await makeUser(t, "dev-a", "A");
+    const sessionId = await makeSession(t, userId);
+    expect(
+      await t.query(internal.sidecar.lastUserRemarkAtInternal, { sessionId }),
+    ).toBeNull();
+    await t.mutation(internal.sidecar.addAgentRemark, {
+      sessionId,
+      kind: "greeting",
+      text: "嗨",
+      tags: [],
+    });
+    expect(
+      await t.query(internal.sidecar.lastUserRemarkAtInternal, { sessionId }),
+    ).toBeNull();
+    await t.mutation(internal.sidecar.addUserRemark, { sessionId, text: "在吗" });
+    const at = await t.query(internal.sidecar.lastUserRemarkAtInternal, {
+      sessionId,
+    });
+    expect(typeof at).toBe("number");
+  });
+
+  it("listRemarks serves the newest 200 remarks in chronological order", async () => {
+    const t = convexTest(schema, modules);
+    const userId = await makeUser(t, "dev-a", "A");
+    const sessionId = await makeSession(t, userId);
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 205; i++) {
+        await ctx.db.insert("remarks", {
+          sessionId,
+          role: "agent",
+          kind: "reply",
+          text: `#${i}`,
+          createdAt: 1000 + i,
+        });
+      }
+    });
+    const remarks = await t.query(api.sidecar.listRemarks, { sessionId });
+    expect(remarks).toHaveLength(200);
+    expect(remarks[0].text).toBe("#5");
+    expect(remarks[199].text).toBe("#204");
+  });
+
+  it("listRemarks attaches the snapshot URL for screenshot remarks", async () => {
+    const t = convexTest(schema, modules);
+    const userId = await makeUser(t, "dev-a", "A");
+    const sessionId = await makeSession(t, userId);
+    const storageId = await t.run(async (ctx) =>
+      ctx.storage.store(new Blob(["img"], { type: "image/jpeg" })),
+    );
+    const snapshotId = await t.run(async (ctx) =>
+      ctx.db.insert("snapshots", {
+        sessionId,
+        storageId,
+        takenAt: Date.now(),
+      }),
+    );
+    await t.mutation(internal.sidecar.addAgentRemark, {
+      sessionId,
+      kind: "remark",
+      text: "看这一屏",
+      snapshotId,
+      score: 6,
+      tags: [],
+    });
+    const remarks = await t.query(api.sidecar.listRemarks, { sessionId });
+    expect(remarks[0].snapshotUrl).toBeTruthy();
   });
 
   it("remarks come back oldest first and deleteSession cleans everything up", async () => {
@@ -275,18 +429,18 @@ describe("site files", () => {
         ctx.storage.store(new Blob([text], { type: "text/html" })),
       );
     const first = await store("v1");
-    await t.mutation(api.site.registerFile, { path: "/index.html", storageId: first });
+    await t.mutation(internal.site.registerFile, { path: "/index.html", storageId: first });
     const second = await store("v2");
-    await t.mutation(api.site.registerFile, { path: "index.html", storageId: second });
+    await t.mutation(internal.site.registerFile, { path: "index.html", storageId: second });
 
-    const files = await t.query(api.site.listFiles, {});
+    const files = await t.query(internal.site.listFiles, {});
     expect(files).toHaveLength(1);
     expect(files[0].path).toBe("/index.html");
     expect(files[0].contentType).toBe("text/html; charset=utf-8");
     expect(await t.run(async (ctx) => ctx.storage.get(first))).toBeNull();
 
-    await t.mutation(api.site.removeFile, { fileId: files[0]._id });
-    expect(await t.query(api.site.listFiles, {})).toEqual([]);
+    await t.mutation(internal.site.removeFile, { fileId: files[0]._id });
+    expect(await t.query(internal.site.listFiles, {})).toEqual([]);
     expect(await t.run(async (ctx) => ctx.storage.get(second))).toBeNull();
   });
 });

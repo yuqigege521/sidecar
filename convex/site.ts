@@ -1,5 +1,5 @@
 import { v } from "convex/values";
-import { internalQuery, mutation, query } from "./_generated/server";
+import { internalMutation, internalQuery } from "./_generated/server";
 
 const CONTENT_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -20,8 +20,10 @@ function contentTypeFor(path: string): string {
   return CONTENT_TYPES[ext] ?? "application/octet-stream";
 }
 
-/** Register (or replace) a built frontend file so the HTTP router can serve it. */
-export const registerFile = mutation({
+/** Register (or replace) a built frontend file so the HTTP router can serve it.
+ *  Internal: only the deploy key / CLI (scripts/publish-site.mjs) can change
+ *  what the public site serves. */
+export const registerFile = internalMutation({
   args: {
     path: v.string(),
     storageId: v.id("_storage"),
@@ -50,13 +52,13 @@ export const registerFile = mutation({
 });
 
 /** What frontend files are currently published. */
-export const listFiles = query({
+export const listFiles = internalQuery({
   args: {},
   handler: async (ctx) => await ctx.db.query("siteFiles").take(100),
 });
 
 /** Remove a published file (and its blob) — used when a build replaces old assets. */
-export const removeFile = mutation({
+export const removeFile = internalMutation({
   args: { fileId: v.id("siteFiles") },
   handler: async (ctx, args) => {
     const file = await ctx.db.get(args.fileId);

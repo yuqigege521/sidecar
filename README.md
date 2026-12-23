@@ -103,6 +103,8 @@ Set these on the Convex deployment (dashboard → Settings → Environment Varia
 - **WorkOS AuthKit** (when `VITE_WORKOS_CLIENT_ID` is set at build time): the gate shows a “使用 WorkOS 登录” button that redirects to the hosted AuthKit login; Convex validates the JWT (`convex/auth.config.ts`), `users.loginWithWorkos` creates/matches a user row keyed by the WorkOS user id, and `users.me` returns it. Sign out is in the header.
 - **Device nickname** (fallback when WorkOS is not configured): the original “我该怎么称呼你？” form, stored per browser via localStorage + `users.login`.
 
+A user created through WorkOS owns their data: `convex/authz.ts` only lets that signed-in identity read or change their memories, sessions, remarks, screenshots and settings (device-mode rows have no `workosId` and stay open).
+
 ## Develop locally
 
 ```sh
@@ -128,8 +130,10 @@ Frontend (served at `https://<deployment>.convex.site`):
 
 ```sh
 npm run build
-npm run publish-site
+CONVEX_DEPLOY_KEY=... npm run publish-site
 ```
+
+`publish-site` replaces what the public site serves, so the site file functions are internal — the script authenticates over the Convex HTTP API with `CONVEX_DEPLOY_KEY` (dashboard → Settings → Deploy keys). Without a key it exits with a hint instead of uploading.
 
 ## Tests
 

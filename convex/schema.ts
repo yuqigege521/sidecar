@@ -79,6 +79,8 @@ export default defineSchema({
     text: v.string(),
     kind: memoryKindValidator,
     source: v.optional(v.string()),
+    // Document id in Supermemory so “forget this” can delete the same fact there.
+    supermemoryId: v.optional(v.string()),
     createdAt: v.number(),
   }).index("by_user", ["userId", "createdAt"]),
 

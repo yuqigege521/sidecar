@@ -3,6 +3,7 @@ import { createThread } from "@convex-dev/agent";
 import { components, internal } from "./_generated/api";
 import {
   action,
+  internalAction,
   internalMutation,
   internalQuery,
   mutation,
@@ -14,6 +15,11 @@ import {
   personaValidator,
   remarkKindValidator,
 } from "./schema";
+import {
+  assertCanAccessSession,
+  assertCanAccessSessionFromAction,
+  assertCanAccessUser,
+} from "./authz";
 import type { Id } from "./_generated/dataModel";
 
 const DEFAULT_TITLES = {
@@ -55,6 +61,7 @@ export const startSession = mutation({
     userId: v.optional(v.id("users")),
   },
   handler: async (ctx, args) => {
+    if (args.userId) await assertCanAccessUser(ctx, args.userId);
     return await insertSession(ctx, {
       persona: args.persona as Persona,
       title: args.title,
@@ -74,13 +81,24 @@ export const ensureSession = mutation({
     title: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
+    await assertCanAccessUser(ctx, args.userId);
     const sessions = await ctx.db
       .query("sessions")
       .withIndex("by_user_startedAt", (q) => q.eq("userId", args.userId))
       .order("desc")
       .take(5);
     const live = sessions.find((session) => session.status === "live");
-    if (live) return live._id as Id<"sessions">;
+    if (live) {
+      // A live conversation is reused, but the persona / title picked on the
+      // landing page should still take effect on it.
+      const persona = args.persona as Persona | undefined;
+      const title = args.title?.trim();
+      const patch: { persona?: Persona; title?: string } = {};
+      if (persona && persona !== live.persona) patch.persona = persona;
+      if (title && title !== live.title) patch.title = title;
+      if (Object.keys(patch).length > 0) await ctx.db.patch(live._id, patch);
+      return live._id as Id<"sessions">;
+    }
     return await insertSession(ctx, {
       persona: (args.persona as Persona | undefined) ?? "friend",
       title: args.title,
@@ -93,7 +111,7 @@ export const ensureSession = mutation({
 export const endSession = mutation({
   args: { sessionId: v.id("sessions") },
   handler: async (ctx, args) => {
-    const session = await ctx.db.get(args.sessionId);
+    const session = await assertCanAccessSession(ctx, args.sessionId);
     if (!session) throw new Error("找不到这场会话");
     if (session.status === "ended") return;
     await ctx.db.patch(args.sessionId, {
@@ -175,6 +193,20 @@ export const getLatestLiveSessionInternal = internalQuery({
   },
 });
 
+/** When the user last sent a message (null if they never have). */
+export const lastUserRemarkAtInternal = internalQuery({
+  args: { sessionId: v.id("sessions") },
+  handler: async (ctx, args) => {
+    const recent = await ctx.db
+      .query("remarks")
+      .withIndex("by_session", (q) => q.eq("sessionId", args.sessionId))
+      .order("desc")
+      .take(24);
+    const mine = recent.find((remark) => remark.role === "user");
+    return mine ? mine.createdAt : null;
+  },
+});
+
 /**
  * Public action: the client uploaded a screenshot; store it and schedule the
  * agent's spoken remark. Returns the snapshot id immediately.
@@ -190,6 +222,7 @@ export const look = action({
       sessionId: args.sessionId,
     });
     if (!session) throw new Error("找不到这场会话");
+    await assertCanAccessSessionFromAction(ctx, session);
     if (session.status !== "live") throw new Error("这场已经结束了");
     const snapshotId: Id<"snapshots"> = await ctx.runMutation(
       internal.sidecar.recordSnapshot,
@@ -219,6 +252,7 @@ export const ask = action({
       sessionId: args.sessionId,
     });
     if (!session) throw new Error("找不到这场会话");
+    await assertCanAccessSessionFromAction(ctx, session);
     if (session.status !== "live") throw new Error("这场已经结束了");
     const text = args.text.trim();
     if (!text) throw new Error("没有听到内容");
@@ -289,21 +323,29 @@ export const saveMemories = internalMutation({
       .order("desc")
       .take(100);
     const known = new Set(existing.map((item) => item.text));
-    const inserted: string[] = [];
+    const inserted: Array<{ id: Id<"memories">; text: string }> = [];
     for (const item of args.items) {
       const text = item.text.trim().slice(0, 200);
       if (!text || known.has(text)) continue;
       known.add(text);
-      await ctx.db.insert("memories", {
+      const id = await ctx.db.insert("memories", {
         userId: args.userId,
         text,
         kind: item.kind,
         source: "chat",
         createdAt: Date.now(),
       });
-      inserted.push(text);
+      inserted.push({ id, text });
     }
     return inserted;
+  },
+});
+
+/** Remember the Supermemory document id of a memory so it can be forgotten there. */
+export const setMemorySupermemoryId = internalMutation({
+  args: { memoryId: v.id("memories"), supermemoryId: v.string() },
+  handler: async (ctx, args) => {
+    await ctx.db.patch(args.memoryId, { supermemoryId: args.supermemoryId });
   },
 });
 
@@ -320,18 +362,31 @@ export const listMemoriesInternal = internalQuery({
 /** The memories the app keeps about a user, newest first (for the UI). */
 export const listMemories = query({
   args: { userId: v.id("users") },
-  handler: async (ctx, args) =>
-    await ctx.db
+  handler: async (ctx, args) => {
+    await assertCanAccessUser(ctx, args.userId);
+    return await ctx.db
       .query("memories")
       .withIndex("by_user", (q) => q.eq("userId", args.userId))
       .order("desc")
-      .take(60),
+      .take(60);
+  },
 });
 
 export const deleteMemory = mutation({
   args: { memoryId: v.id("memories") },
   handler: async (ctx, args) => {
+    const memory = await ctx.db.get(args.memoryId);
+    if (!memory) return;
+    await assertCanAccessUser(ctx, memory.userId);
     await ctx.db.delete(args.memoryId);
+    // “忘掉这条” must forget it in Supermemory too, or it can resurface in the
+    // profile that gets merged back into the prompt.
+    await ctx.scheduler.runAfter(0, internal.supermemory.forget, {
+      namespace: memory.userId,
+      ...(memory.supermemoryId
+        ? { documentId: memory.supermemoryId }
+        : { query: memory.text }),
+    });
   },
 });
 
@@ -393,6 +448,8 @@ export const listPendingTopicsInternal = internalQuery({
 export const deleteSession = mutation({
   args: { sessionId: v.id("sessions") },
   handler: async (ctx, args) => {
+    const session = await assertCanAccessSession(ctx, args.sessionId);
+    if (!session) return null;
     const remarks = await ctx.db
       .query("remarks")
       .withIndex("by_session", (q) => q.eq("sessionId", args.sessionId))
@@ -407,24 +464,38 @@ export const deleteSession = mutation({
       await ctx.db.delete(snapshot._id);
     }
     await ctx.db.delete(args.sessionId);
+    // Forget the conversation history the agent component keeps for the thread.
+    if (session.threadId) {
+      await ctx.scheduler.runAfter(0, internal.sidecar.deleteThreadMessages, {
+        threadId: session.threadId,
+      });
+    }
     return null;
   },
 });
 
-/** Recent sessions (optionally only one user's), newest first. */
-export const listSessions = query({
-  args: { userId: v.optional(v.id("users")) },
+/** Drop the agent-component messages of a deleted session's thread. */
+export const deleteThreadMessages = internalAction({
+  args: { threadId: v.string() },
   handler: async (ctx, args) => {
-    if (args.userId) {
-      return await ctx.db
-        .query("sessions")
-        .withIndex("by_user_startedAt", (q) => q.eq("userId", args.userId))
-        .order("desc")
-        .take(20);
+    try {
+      await ctx.runMutation(components.agent.threads.deleteAllForThreadIdAsync, {
+        threadId: args.threadId as never,
+      });
+    } catch (error) {
+      console.log("deleteThreadMessages failed:", error);
     }
+  },
+});
+
+/** Recent sessions of one user, newest first. */
+export const listSessions = query({
+  args: { userId: v.id("users") },
+  handler: async (ctx, args) => {
+    await assertCanAccessUser(ctx, args.userId);
     return await ctx.db
       .query("sessions")
-      .withIndex("by_startedAt")
+      .withIndex("by_user_startedAt", (q) => q.eq("userId", args.userId))
       .order("desc")
       .take(20);
   },
@@ -432,18 +503,47 @@ export const listSessions = query({
 
 export const getSession = query({
   args: { sessionId: v.id("sessions") },
-  handler: async (ctx, args) => await ctx.db.get(args.sessionId),
+  handler: async (ctx, args) => await assertCanAccessSession(ctx, args.sessionId),
 });
 
 /** Realtime list of remarks for a session (drains into the UI as they land). */
 export const listRemarks = query({
   args: { sessionId: v.id("sessions") },
   handler: async (ctx, args) => {
-    return await ctx.db
+    const session = await assertCanAccessSession(ctx, args.sessionId);
+    if (!session) return [];
+    // Conversations are long-lived: always serve the NEWEST 200 remarks in
+    // chronological order (ascending + take would freeze on the first 200).
+    const newest = await ctx.db
       .query("remarks")
       .withIndex("by_session", (q) => q.eq("sessionId", args.sessionId))
-      .order("asc")
+      .order("desc")
       .take(200);
+    const ordered = newest.reverse();
+    // Resolve a thumbnail URL per screenshot referenced by the remarks shown
+    // (the snapshot strip only keeps the latest 12, which drops old ones).
+    const snapshotIds = Array.from(
+      new Set(
+        ordered
+          .slice(-80)
+          .map((remark) => remark.snapshotId)
+          .filter((id): id is NonNullable<typeof id> => Boolean(id)),
+      ),
+    );
+    const urlById = new Map<string, string | null>();
+    for (const snapshotId of snapshotIds) {
+      const snapshot = await ctx.db.get(snapshotId);
+      urlById.set(
+        snapshotId,
+        snapshot ? await ctx.storage.getUrl(snapshot.storageId) : null,
+      );
+    }
+    return ordered.map((remark) => ({
+      ...remark,
+      snapshotUrl: remark.snapshotId
+        ? (urlById.get(remark.snapshotId) ?? null)
+        : null,
+    }));
   },
 });
 
@@ -451,6 +551,8 @@ export const listRemarks = query({
 export const listSnapshots = query({
   args: { sessionId: v.id("sessions") },
   handler: async (ctx, args) => {
+    const session = await assertCanAccessSession(ctx, args.sessionId);
+    if (!session) return [];
     const snapshots = await ctx.db
       .query("snapshots")
       .withIndex("by_session", (q) => q.eq("sessionId", args.sessionId))
@@ -469,6 +571,8 @@ export const listSnapshots = query({
 export const findRemarks = query({
   args: { sessionId: v.id("sessions"), term: v.string() },
   handler: async (ctx, args) => {
+    const session = await assertCanAccessSession(ctx, args.sessionId);
+    if (!session) return [];
     const term = args.term.trim();
     if (!term) return [];
     return await ctx.db

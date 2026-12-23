@@ -5,6 +5,7 @@ import {
   mutation,
   query,
 } from "./_generated/server";
+import { assertCanAccessUser } from "./authz";
 
 /** Enter the app: find or create the local device's user row. */
 export const login = mutation({
@@ -107,6 +108,7 @@ export const setProactive = mutation({
     cadenceMinutes: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
+    await assertCanAccessUser(ctx, args.userId);
     await ctx.db.patch(args.userId, {
       proactiveEnabled: args.enabled,
       ...(args.cadenceMinutes !== undefined
