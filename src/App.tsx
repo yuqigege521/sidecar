@@ -5,7 +5,12 @@ import { api } from "../convex/_generated/api";
 import type { Doc, Id } from "../convex/_generated/dataModel";
 import { downsampleToInt16 } from "./lib/audio";
 import { splitSentences } from "./lib/speak";
-import { dataUrlToBlob, getDesktopBridge, type DesktopBridge } from "./lib/desktop";
+import {
+  dataUrlToBlob,
+  getDesktopBridge,
+  type DesktopBridge,
+  type FocusBox,
+} from "./lib/desktop";
 import {
   AAI_VOICES,
   VOICE_STYLES,
@@ -1127,6 +1132,108 @@ function VoicePicker({ persona }: { persona: PersonaId }) {
   );
 }
 
+/** Ring drawn over a screenshot at the normalized box the remark points at. */
+function FocusRing({
+  focus,
+  className = "",
+}: {
+  focus: FocusBox;
+  className?: string;
+}) {
+  return (
+    <span
+      className={`pointer-events-none absolute rounded-full border-[3px] border-rose-500 shadow-[0_0_0_3px_rgba(244,63,94,0.25)] ${className}`}
+      style={{
+        left: `${focus.x * 100}%`,
+        top: `${focus.y * 100}%`,
+        width: `${focus.w * 100}%`,
+        height: `${focus.h * 100}%`,
+      }}
+      aria-hidden="true"
+    />
+  );
+}
+
+/**
+ * A screenshot attached to a remark. Shows the box the remark points at, can
+ * be zoomed, and (in the desktop app) can be pointed at on the real screen.
+ */
+function RemarkShot({
+  url,
+  focus,
+  text,
+}: {
+  url: string;
+  focus?: FocusBox;
+  text: string;
+}) {
+  const [zoom, setZoom] = useState(false);
+  const [desktop] = useState<DesktopBridge | null>(() => getDesktopBridge());
+  const canPoint = Boolean(desktop?.point && focus);
+  return (
+    <>
+      <span className="relative mt-2.5 inline-flex flex-wrap items-start gap-2">
+        <button
+          type="button"
+          onClick={() => setZoom(true)}
+          className="relative block cursor-zoom-in"
+          title="点开看大图"
+          aria-label="放大这张屏幕截图"
+        >
+          <img
+            src={url}
+            alt="当时的屏幕"
+            className="block h-auto max-h-40 w-auto max-w-full rounded-xl border border-[#e3ddd2] transition hover:border-[#101114]"
+          />
+          {focus && <FocusRing focus={focus} className={zoom ? "" : "anim-breathe"} />}
+        </button>
+        {canPoint && (
+          <button
+            type="button"
+            onClick={() => desktop?.point?.(focus as FocusBox, text)}
+            className="rounded-full border border-rose-200 bg-white px-2.5 py-1 text-[11px] font-medium text-rose-600 transition hover:border-rose-400"
+          >
+            在屏幕上指出来
+          </button>
+        )}
+      </span>
+      {zoom && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#101114]/75 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="屏幕截图放大"
+          onClick={() => setZoom(false)}
+        >
+          <div className="flex max-h-full max-w-full flex-col items-center gap-3">
+            <div className="relative">
+              <img
+                src={url}
+                alt="当时的屏幕（放大）"
+                className="max-h-[82vh] max-w-[92vw] rounded-2xl border border-white/20 object-contain shadow-2xl"
+              />
+              {focus && <FocusRing focus={focus} className="border-[5px]" />}
+            </div>
+            {focus && (
+              <p className="max-w-[92vw] rounded-full bg-black/65 px-4 py-1.5 text-center text-sm text-white">
+                {text}
+              </p>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => setZoom(false)}
+            className="absolute right-5 top-5 grid h-9 w-9 place-items-center rounded-full bg-white/90 text-[#101114]"
+            aria-label="关闭"
+          >
+            <CloseIcon size={16} />
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
 function RemarkCard({
   remark,
   snapshotUrl,
@@ -1206,13 +1313,11 @@ function RemarkCard({
           {displayText}
         </p>
         {snapshotUrl && (
-          <a href={snapshotUrl} target="_blank" rel="noreferrer">
-            <img
-              src={snapshotUrl}
-              alt="当时的屏幕"
-              className="mt-2.5 max-h-28 rounded-xl border border-[#e3ddd2] object-cover transition hover:border-[#101114]"
-            />
-          </a>
+          <RemarkShot
+            url={snapshotUrl}
+            focus={(remark as { focus?: FocusBox }).focus}
+            text={displayText}
+          />
         )}
       </div>
     </div>
@@ -1268,6 +1373,9 @@ function Feed({
         !remark.text.startsWith("⚠️")
       ) {
         void speakText(remark.text, session.persona, ttsSpeak);
+        // Desktop app: draw a ring on the real screen where the remark points.
+        const focus = (remark as { focus?: FocusBox }).focus;
+        if (focus) getDesktopBridge()?.point?.(focus, remark.text);
       }
       if (remark.role === "agent" && !remark.text.startsWith("⚠️")) {
         notifyBackground(remark.text);

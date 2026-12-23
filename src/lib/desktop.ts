@@ -1,11 +1,16 @@
 // Desktop bridge exposed by electron/preload.cjs — null in a normal browser.
 
+/** Normalized rectangle (0..1 of the screenshot) the agent is pointing at. */
+export type FocusBox = { x: number; y: number; w: number; h: number };
+
 export type DesktopBridge = {
   isDesktop: true;
   /** Capture the primary screen now; resolves to a JPEG data URL or null. */
   capture: () => Promise<string | null>;
   /** Subscribe to captures triggered by the global hotkey / tray menu. */
   onCapture: (callback: (dataUrl: string) => void) => () => void;
+  /** Draw a temporary ring on the primary screen around a normalized box. */
+  point?: (focus: FocusBox, text?: string) => void;
 };
 
 export function getDesktopBridge(): DesktopBridge | null {

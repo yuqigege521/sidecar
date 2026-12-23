@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>Sidecar pointer</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        background: transparent;
+        overflow: hidden;
+        pointer-events: none;
+        user-select: none;
+      }
+      body {
+        font-family: "Inter", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+      }
+      #ring {
+        position: absolute;
+        box-sizing: border-box;
+        border: 4px solid #f43f5e;
+        border-radius: 999px;
+        box-shadow:
+          0 0 0 4px rgba(244, 63, 94, 0.25),
+          0 0 26px rgba(244, 63, 94, 0.5);
+        opacity: 0;
+      }
+      #ring.on {
+        animation: ring-in 3.5s ease forwards;
+      }
+      #label {
+        position: absolute;
+        padding: 6px 12px;
+        border-radius: 999px;
+        background: rgba(16, 17, 20, 0.9);
+        color: #ffffff;
+        font-size: 13px;
+        line-height: 1.35;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        opacity: 0;
+      }
+      #label.on {
+        animation: label-in 3.5s ease forwards;
+      }
+      @keyframes ring-in {
+        0% {
+          opacity: 0;
+          transform: scale(1.28);
+        }
+        10% {
+          opacity: 1;
+          transform: scale(1);
+        }
+        80% {
+          opacity: 1;
+          transform: scale(1);
+        }
+        100% {
+          opacity: 0;
+          transform: scale(1.06);
+        }
+      }
+      @keyframes label-in {
+        0% {
+          opacity: 0;
+          transform: translateY(4px);
+        }
+        10% {
+          opacity: 1;
+          transform: translateY(0);
+        }
+        80% {
+          opacity: 1;
+        }
+        100% {
+          opacity: 0;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="ring"></div>
+    <div id="label"></div>
+    <script>
+      const ring = document.getElementById("ring");
+      const label = document.getElementById("label");
+      window.sidecarPointer.onPoint(function (payload) {
+        const rect = payload.rect;
+        const text = payload.text || "";
+        const pad = 6;
+        const w = Math.max(24, rect.w + pad * 2);
+        const h = Math.max(24, rect.h + pad * 2);
+        const x = Math.min(window.innerWidth - 8, Math.max(-8, rect.x - pad));
+        const y = Math.min(window.innerHeight - 8, Math.max(-8, rect.y - pad));
+        ring.style.left = x + "px";
+        ring.style.top = y + "px";
+        ring.style.width = w + "px";
+        ring.style.height = h + "px";
+        ring.classList.remove("on");
+        void ring.offsetWidth;
+        ring.classList.add("on");
+
+        if (text) {
+          label.textContent = text;
+          const maxW = Math.min(460, window.innerWidth - 24);
+          let lx = Math.min(window.innerWidth - maxW - 12, Math.max(12, rect.x));
+          let ly = rect.y + rect.h + 14;
+          if (ly + 40 > window.innerHeight) ly = Math.max(8, rect.y - 46);
+          label.style.maxWidth = maxW + "px";
+          label.style.left = lx + "px";
+          label.style.top = ly + "px";
+          label.classList.remove("on");
+          void label.offsetWidth;
+          label.classList.add("on");
+        } else {
+          label.classList.remove("on");
+          label.textContent = "";
+        }
+      });
+    </script>
+  </body>
+</html>

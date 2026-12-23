@@ -76,6 +76,10 @@ export default defineSchema({
     snapshotId: v.optional(v.id("snapshots")),
     score: v.optional(v.number()),
     tags: v.optional(v.array(v.string())),
+    // Normalized rectangle (0..1 of the screenshot) the remark is pointing at.
+    focus: v.optional(
+      v.object({ x: v.number(), y: v.number(), w: v.number(), h: v.number() }),
+    ),
     createdAt: v.number(),
   })
     .index("by_session", ["sessionId", "createdAt"])

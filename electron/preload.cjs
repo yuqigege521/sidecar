@@ -11,4 +11,6 @@ contextBridge.exposeInMainWorld("sidecarDesktop", {
     ipcRenderer.on("sidecar:capture", listener);
     return () => ipcRenderer.removeListener("sidecar:capture", listener);
   },
+  /** Draw a temporary ring on the primary screen around a normalized box. */
+  point: (focus, text) => ipcRenderer.send("sidecar:point", { focus, text }),
 });

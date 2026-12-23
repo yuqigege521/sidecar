@@ -52,8 +52,9 @@ const CHAT_JSON_FORMAT = `输出格式：只输出一个 JSON 对象，不要 ma
 {"reply":"要说的话","searchQuery":null,"memories":[{"text":"用户喜欢 AI","kind":"preference"}],"followUp":null}`;
 
 const REMARK_JSON_FORMAT = `输出格式：只输出一个 JSON 对象，不要 markdown、不要解释，例如：
-{"remark":"要说的话","score":7,"tags":["改bug"],"activity":"在写代码"}
-activity：用 4-12 个字话短标注用户此刻在干什么（如在玩《英雄联盟》、在写代码、在看视频、在刷网页）；看不清就写 null。`;
+{"remark":"要说的话","score":7,"tags":["改bug"],"activity":"在写代码","focus":{"x":0.62,"y":0.18,"w":0.12,"h":0.08}}
+activity：用 4-12 个字话短标注用户此刻在干什么（如在玩《英雄联盟》、在写代码、在看视频、在刷网页）；看不清就写 null。
+focus：当你在指出屏幕上的某个具体位置（某个按钮、某行报错、某张卡片、某个数值）时，用把它框起来的矩形（归一化到整张图的 0-1：x/y 是左上角，w/h 是宽高）；没有明确指向某个位置就写 null。被框的东西要在 remark 里说出来。`;
 
 function getAgent(): Agent {
   return new Agent(components.agent, {
@@ -259,6 +260,7 @@ export const reactToSnapshot = internalAction({
         score: parsed.score,
         tags: parsed.tags,
         snapshotId: args.snapshotId,
+        ...(parsed.focus ? { focus: parsed.focus } : {}),
       });
     } catch (error) {
       await ctx.runMutation(internal.sidecar.addAgentRemark, {

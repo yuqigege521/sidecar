@@ -28,6 +28,8 @@ const path = require("node:path");
 
 const DEV = process.argv.includes("--dev");
 const SMOKE = process.argv.includes("--smoke");
+// Smoke test for the pointer overlay: show a ring, count its pixels, exit.
+const SMOKE_POINT = process.argv.includes("--smoke-point");
 // Started by the OS login item: stay in the tray, don't pop the window.
 const START_HIDDEN = process.argv.includes("--hidden");
 const APP_URL =
@@ -39,6 +41,8 @@ const HOTKEY_TOGGLE = "CommandOrControl+Shift+M";
 
 let win = null;
 let tray = null;
+let pointerWin = null;
+let pointerTimer = null;
 let quitting = false;
 
 /** Capture the primary screen as a JPEG data URL (no picker dialog). */
@@ -79,6 +83,95 @@ async function captureAndSend() {
     }
   } catch (error) {
     console.error("captureAndSend failed:", error);
+  }
+}
+
+/** Hide the pointer overlay (if any) right away. */
+function hidePointer() {
+  if (pointerTimer) {
+    clearTimeout(pointerTimer);
+    pointerTimer = null;
+  }
+  if (pointerWin && !pointerWin.isDestroyed()) pointerWin.hide();
+}
+
+/** Lazily create the click-through transparent window that draws the ring. */
+function ensurePointerWindow() {
+  if (pointerWin && !pointerWin.isDestroyed()) return pointerWin;
+  const bounds = screen.getPrimaryDisplay().bounds;
+  pointerWin = new BrowserWindow({
+    x: bounds.x,
+    y: bounds.y,
+    width: bounds.width,
+    height: bounds.height,
+    transparent: true,
+    frame: false,
+    resizable: false,
+    movable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    focusable: false,
+    skipTaskbar: true,
+    hasShadow: false,
+    alwaysOnTop: true,
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, "overlay-preload.cjs"),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+  pointerWin.setIgnoreMouseEvents(true);
+  pointerWin.setAlwaysOnTop(true, "screen-saver");
+  try {
+    pointerWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  } catch {
+    // not supported on every platform
+  }
+  pointerWin.loadFile(path.join(__dirname, "overlay.html"));
+  return pointerWin;
+}
+
+/**
+ * Draw a ring on the primary screen around a normalized box ({x,y,w,h} of
+ * the screenshot the agent just looked at) and fade it out after a few seconds.
+ */
+function showPoint(payload) {
+  if (!payload || typeof payload !== "object") return;
+  const focus = payload.focus;
+  if (!focus || typeof focus !== "object") return;
+  const nums = [focus.x, focus.y, focus.w, focus.h];
+  if (nums.some((value) => typeof value !== "number" || !Number.isFinite(value))) {
+    return;
+  }
+  try {
+    const overlay = ensurePointerWindow();
+    const bounds = screen.getPrimaryDisplay().bounds;
+    const rect = {
+      x: Math.max(0, Math.min(0.98, focus.x)) * bounds.width,
+      y: Math.max(0, Math.min(0.98, focus.y)) * bounds.height,
+      w: Math.min(1, Math.max(0.02, focus.w)) * bounds.width,
+      h: Math.min(1, Math.max(0.02, focus.h)) * bounds.height,
+    };
+    const text =
+      typeof payload.text === "string" ? payload.text.trim().slice(0, 80) : "";
+    const send = () => {
+      if (overlay.isDestroyed()) return;
+      overlay.webContents.send("pointer:show", { rect, text });
+      overlay.showInactive();
+      if (pointerTimer) clearTimeout(pointerTimer);
+      pointerTimer = setTimeout(() => {
+        if (pointerWin && !pointerWin.isDestroyed()) pointerWin.hide();
+      }, 3800);
+    };
+    if (overlay.webContents.isLoading()) {
+      overlay.webContents.once("did-finish-load", send);
+    } else {
+      send();
+    }
+  } catch (error) {
+    console.error("showPoint failed:", error);
   }
 }
 
@@ -127,6 +220,34 @@ function createWindow() {
     }
     return { action: "allow" };
   });
+
+  if (SMOKE_POINT) {
+    win.webContents.once("did-finish-load", () => {
+      showPoint({ focus: { x: 0.5, y: 0.4, w: 0.2, h: 0.12 }, text: "看这里" });
+      setTimeout(async () => {
+        try {
+          if (!pointerWin || pointerWin.isDestroyed()) {
+            console.log("SIDECAR_POINT_NONE");
+          } else {
+            const image = await pointerWin.webContents.capturePage();
+            const bitmap = image.toBitmap();
+            let lit = 0;
+            for (let i = 3; i < bitmap.length; i += 4) {
+              if (bitmap[i] > 8) lit++;
+            }
+            const size = image.getSize();
+            console.log(
+              "SIDECAR_POINT_PIXELS " + lit + " size=" + size.width + "x" + size.height,
+            );
+          }
+        } catch (error) {
+          console.log("SIDECAR_POINT_ERR " + error.message);
+        }
+        quitting = true;
+        app.quit();
+      }, 1600);
+    });
+  }
 
   if (SMOKE) {
     win.webContents.once("did-finish-load", async () => {
@@ -229,8 +350,9 @@ if (!gotLock) {
         return null;
       }
     });
+    ipcMain.on("sidecar:point", (_event, payload) => showPoint(payload));
     createWindow();
-    if (!SMOKE) {
+    if (!SMOKE && !SMOKE_POINT) {
       createTray();
       globalShortcut.register(HOTKEY_CAPTURE, () => void captureAndSend());
       globalShortcut.register(HOTKEY_TOGGLE, toggleWindow);

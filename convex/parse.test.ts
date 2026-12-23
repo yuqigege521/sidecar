@@ -4,6 +4,7 @@ import {
   normalizeKind,
   parseChatOutput,
   parseRemark,
+  toFocus,
   parseSummary,
   toScore,
   toTags,
@@ -186,5 +187,60 @@ describe("small helpers", () => {
     expect(cleanNullableText(" null ")).toBeNull();
     expect(cleanNullableText("  hello ")).toBe("hello");
     expect(cleanNullableText(3)).toBeNull();
+  });
+});
+
+describe("toFocus", () => {
+  it("reads a normalized box and rounds to 3 decimals", () => {
+    expect(toFocus({ x: 0.12345, y: 0.5, w: 0.2, h: 0.333 })).toEqual({
+      x: 0.123,
+      y: 0.5,
+      w: 0.2,
+      h: 0.333,
+    });
+  });
+
+  it("normalizes boxes the model gave in percent", () => {
+    expect(toFocus({ x: 60, y: 20, w: 10, h: 8 })).toEqual({
+      x: 0.6,
+      y: 0.2,
+      w: 0.1,
+      h: 0.08,
+    });
+  });
+
+  it("clamps to the image and keeps a minimum size", () => {
+    const box = toFocus({ x: 0.98, y: -0.2, w: 0.5, h: 0.001 })!;
+    expect(box.x).toBeLessThanOrEqual(0.95);
+    expect(box.y).toBe(0);
+    expect(box.x + box.w).toBeLessThanOrEqual(1);
+    expect(box.h).toBeGreaterThanOrEqual(0.05);
+  });
+
+  it("drops anything that is not a full numeric box", () => {
+    expect(toFocus(null)).toBeUndefined();
+    expect(toFocus("0.5")).toBeUndefined();
+    expect(toFocus({ x: 0.1, y: 0.2 })).toBeUndefined();
+    expect(toFocus({ x: "0.1", y: 0.2, w: 0.1, h: 0.1 })).toBeUndefined();
+    expect(toFocus({ x: NaN, y: 0.2, w: 0.1, h: 0.1 })).toBeUndefined();
+  });
+});
+
+describe("parseRemark focus", () => {
+  it("carries a focus box through parseRemark", () => {
+    const parsed = parseRemark(
+      JSON.stringify({
+        remark: "看右上角那个报错",
+        score: 4,
+        tags: ["报错"],
+        focus: { x: 0.7, y: 0.1, w: 0.2, h: 0.1 },
+      }),
+    );
+    expect(parsed.focus).toEqual({ x: 0.7, y: 0.1, w: 0.2, h: 0.1 });
+  });
+
+  it("omits focus when it is null or absent", () => {
+    expect(parseRemark('{"remark":"嗯","focus":null}').focus).toBeUndefined();
+    expect(parseRemark('{"remark":"嗯"}').focus).toBeUndefined();
   });
 });

@@ -480,6 +480,30 @@ describe("sessions and remarks", () => {
   });
 });
 
+describe("focus box", () => {
+  it("addAgentRemark stores a focus box and listRemarks returns it", async () => {
+    const t = makeT();
+    const userId = await makeUser(t, "dev-focus", "阿泽");
+    const sessionId = await makeSession(t, userId);
+    await t.mutation(internal.sidecar.addAgentRemark, {
+      sessionId,
+      kind: "remark",
+      text: "看这个按钮",
+      tags: [],
+      focus: { x: 0.6, y: 0.2, w: 0.1, h: 0.06 },
+    });
+    await t.mutation(internal.sidecar.addAgentRemark, {
+      sessionId,
+      kind: "reply",
+      text: "没有指向",
+      tags: [],
+    });
+    const remarks = await t.query(api.sidecar.listRemarks, { sessionId });
+    expect(remarks[0].focus).toEqual({ x: 0.6, y: 0.2, w: 0.1, h: 0.06 });
+    expect(remarks[1].focus).toBeUndefined();
+  });
+});
+
 describe("screen activity", () => {
   it("setSnapshotActivity stores a label and latestActivityInternal returns the freshest fresh one", async () => {
     const t = makeT();

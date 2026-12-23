@@ -20,6 +20,7 @@ Built for **Build Break** (https://buildbreak.sh) with **Convex**, **AssemblyAI*
 
 - **🎙 语音对话** — press “开始语音对话” and just talk. Your mic is streamed (16 kHz PCM) to AssemblyAI’s real-time streaming WebSocket through a short-lived token minted on the server. Every finished sentence goes to the agent, which replies out loud — by default through **AssemblyAI Text-to-Speech** (`convex/tts.ts`, cached in Convex file storage), with the browser’s speech synthesis as a fallback. The voice pill in the chat header lets you pick the engine, a voice (8 AssemblyAI voices incl. Mandarin Hongbin and Cantonese Hei-tung, or any browser voice) and a delivery style (自然 / 低沉 / 清亮 / 连珠炮). Start talking while it speaks and it stops (barge-in). Longer replies are split into sentences; every sentence is synthesized in parallel and played in order, so the first sentence starts while the rest are still being made.
 - **🖥 屏幕感知** — share a screen (or one window / tab) with the browser picker. The client grabs the first frame immediately, then keeps capturing every 5 s or 15 s depending on the cadence you pick (or stays silent). “让它看一眼” grabs one on demand. Each capture is stored in Convex file storage and commented on by the vision model; the latest screenshots also travel with your next chat messages. Screenshots are deleted automatically 24 hours after they are taken (hourly cron, `convex/cleanup.ts`); “暂停看屏” stops every capture instantly (button, cadence and desktop hotkey).
+- **⭕ 指着屏幕说** — when a screen remark refers to something specific (a button, an error line, a number), the vision model also returns a normalized `focus` box; the chat shows that screenshot with a pulsing ring around the box (click to zoom), and in the **desktop app** a click-through transparent overlay draws a fading ring + caption on the real screen for ~3.5 s while it speaks (and a “在屏幕上指出来” button re-points on demand). (`convex/parse.ts` `toFocus`, `remarks.focus`, `src/App.tsx` `RemarkShot`/`FocusRing`, `electron/overlay.html`, `electron/main.cjs` `showPoint`)
 - **🎮 看得出你在干什么** — every screen remark also carries a short `activity` label (“在玩《英雄联盟》”/“在写代码”) that is stored on the snapshot. The feed shows it (“它看出你在：…”), the next chat reply knows what you were just doing, and proactive openers (“让它找个话题” / cron) use it to talk about the game and pick up the recent thread instead of repeating it.
 - **🧠 长期记忆** — after every exchange the model extracts facts, preferences and events about you. They are saved to a Convex `memories` table (shown in the “它记得的你” panel, deletable one by one, and the panel has a two-step “清空我的全部数据” button that wipes sessions, screenshots, remarks, memories and topics) and to Supermemory (namespace = your user). Before each reply the always-on profile plus local memories are injected, and Supermemory is also asked to semantically search the user's older memories for the current message (and again with the web search query when the model decides to search), with duplicates dropped.
 - **🌐 联网搜索** — when a reply needs fresh information the model asks for a web search, Firecrawl searches, and the answer is rewritten from the results (marked `#联网`).
@@ -68,7 +69,7 @@ convex/
   voice.ts           AssemblyAI streaming token + one-shot transcription
   tts.ts             AssemblyAI text-to-speech action (voice/language, wav, cached)
   ttsStore.ts        ttsClips cache table helpers
-  parse.ts           tolerant parsing of model JSON output (unit tested)
+  parse.ts           tolerant parsing of model JSON output incl. focus boxes (unit tested)
   auth.config.ts     WorkOS AuthKit JWT validation
   users.ts           sign-in (WorkOS identity or device nickname), proactive / quiet-hour settings
   http.ts, site.ts   serve the built frontend from *.convex.site (incl. /callback)
@@ -84,7 +85,9 @@ src/
   lib/desktop.ts     Electron preload bridge types/helpers
 electron/
   main.cjs           tray, global hotkey, desktopCapturer screen capture
-  preload.cjs        window.sidecarDesktop bridge
+  preload.cjs        window.sidecarDesktop bridge (capture, hotkey captures, point)
+  overlay.html       transparent click-through window that draws the ring + caption
+  overlay-preload.cjs  exposes the pointer:show channel to overlay.html
 scripts/
   publish-site.mjs   upload dist/ to Convex storage so the live URL updates
 hackathon.md         Build Break build log
@@ -181,6 +184,7 @@ npm run electron:dist    # build a portable Windows exe into release/   # (win-u
 
 - Tray icon: show/hide, “让它看一眼屏幕”, open web version, **开机自动启动** (login item, starts with `--hidden` straight into the tray), quit; closing the window keeps it in the tray.
 - Global hotkeys: `Ctrl+Shift+Space` captures the primary screen (via `desktopCapturer`, no browser picker) and sends it to the agent; `Ctrl+Shift+M` toggles the window.
+- Pointing: when a spoken screen remark has a focus box, the main process shows a click-through transparent window over the primary display with a ring + the remark caption (fades after ~3.5 s). `npm run electron:smoke` covers capture; `electron.exe . --smoke-point` checks the overlay draws pixels.
 - In Electron the ScreenPanel detects `window.sidecarDesktop` and shows a 桌面模式 badge; the auto cadence works without sharing first.
 
 ## Build Break log

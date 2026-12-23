@@ -51,12 +51,42 @@ export function toTags(value: unknown): string[] {
   return [];
 }
 
+/** Normalized rectangle (0..1 of the screenshot) the remark is pointing at. */
+export type FocusBox = { x: number; y: number; w: number; h: number };
+
+/**
+ * Read a normalized focus box from model output: clamp to 0..1, keep a
+ * minimum size so the circle is still visible, and drop anything unusable.
+ */
+export function toFocus(value: unknown): FocusBox | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const record = value as Record<string, unknown>;
+  const raw = [record.x, record.y, record.w, record.h];
+  if (raw.some((part) => typeof part !== "number" || !Number.isFinite(part))) {
+    return undefined;
+  }
+  const n = raw as number[];
+  // Models sometimes answer in percent (0..100): normalise that too.
+  const scale = n.some((part) => Math.abs(part) > 1.5) ? 100 : 1;
+  const [x0, y0, w0, h0] = n.map((part) => part / scale);
+  // A minimum box size keeps the ring readable; the box never leaves 0..1.
+  const MIN = 0.05;
+  const x = Math.max(0, Math.min(1 - MIN, x0));
+  const y = Math.max(0, Math.min(1 - MIN, y0));
+  const w = Math.max(MIN, Math.min(1 - x, w0 > 0 ? w0 : MIN));
+  const h = Math.max(MIN, Math.min(1 - y, h0 > 0 ? h0 : MIN));
+  const round = (part: number) => Math.round(part * 1000) / 1000;
+  return { x: round(x), y: round(y), w: round(w), h: round(h) };
+}
+
 export type RemarkResult = {
   remark: string;
   score?: number;
   tags: string[];
   /** Short label of what the user is doing on screen (e.g. “在玩《英雄联盟》”). */
   activity?: string;
+  /** Where on the screen the remark is pointing, if anywhere. */
+  focus?: FocusBox;
 };
 
 /** Accept either a JSON object or plain text from the model (screen remarks). */
@@ -75,12 +105,14 @@ export function parseRemark(raw: string): RemarkResult {
             : "";
     const activityRaw = cleanNullableText(record.activity);
     const activity = activityRaw ? activityRaw.slice(0, 40) : undefined;
+    const focus = toFocus(record.focus);
     if (remark) {
       return {
         remark,
         score: toScore(record.score),
         tags: toTags(record.tags),
         ...(activity ? { activity } : {}),
+        ...(focus ? { focus } : {}),
       };
     }
   }

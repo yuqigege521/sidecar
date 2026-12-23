@@ -332,6 +332,9 @@ export const addAgentRemark = internalMutation({
     snapshotId: v.optional(v.id("snapshots")),
     score: v.optional(v.number()),
     tags: v.optional(v.array(v.string())),
+    focus: v.optional(
+      v.object({ x: v.number(), y: v.number(), w: v.number(), h: v.number() }),
+    ),
   },
   handler: async (ctx, args) => {
     return await ctx.db.insert("remarks", {
@@ -342,6 +345,7 @@ export const addAgentRemark = internalMutation({
       snapshotId: args.snapshotId,
       score: args.score,
       tags: args.tags,
+      focus: args.focus,
       createdAt: Date.now(),
     });
   },
