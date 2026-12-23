@@ -155,6 +155,33 @@ export const recordSnapshot = internalMutation({
   },
 });
 
+/** Attach what the model recognized the user doing on this screenshot. */
+export const setSnapshotActivity = internalMutation({
+  args: { snapshotId: v.id("snapshots"), activity: v.string() },
+  handler: async (ctx, args) => {
+    const snapshot = await ctx.db.get(args.snapshotId);
+    if (!snapshot) return;
+    await ctx.db.patch(args.snapshotId, { activity: args.activity.slice(0, 40) });
+  },
+});
+
+/** The most recent recognized activity in a session (fresh within 20 minutes). */
+export const latestActivityInternal = internalQuery({
+  args: { sessionId: v.id("sessions") },
+  handler: async (ctx, args) => {
+    const recent = await ctx.db
+      .query("snapshots")
+      .withIndex("by_session", (q) => q.eq("sessionId", args.sessionId))
+      .order("desc")
+      .take(8);
+    const now = Date.now();
+    const hit = recent.find(
+      (snapshot) => snapshot.activity && now - snapshot.takenAt < 20 * 60 * 1000,
+    );
+    return hit?.activity ?? null;
+  },
+});
+
 export const getSessionInternal = internalQuery({
   args: { sessionId: v.id("sessions") },
   handler: async (ctx, args) => await ctx.db.get(args.sessionId),

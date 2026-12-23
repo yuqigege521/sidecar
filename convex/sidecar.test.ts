@@ -429,6 +429,72 @@ describe("sessions and remarks", () => {
   });
 });
 
+describe("screen activity", () => {
+  it("setSnapshotActivity stores a label and latestActivityInternal returns the freshest fresh one", async () => {
+    const t = makeT();
+    const userId = await makeUser(t, "dev-act", "阿泽");
+    const sessionId = await makeSession(t, userId);
+    expect(
+      await t.query(internal.sidecar.latestActivityInternal, { sessionId }),
+    ).toBeNull();
+
+    const older = await t.run(async (ctx) =>
+      ctx.db.insert("snapshots", {
+        sessionId,
+        storageId: await ctx.storage.store(new Blob(["a"], { type: "image/jpeg" })),
+        takenAt: Date.now() - 30 * 60_000,
+      }),
+    );
+    const newer = await t.run(async (ctx) =>
+      ctx.db.insert("snapshots", {
+        sessionId,
+        storageId: await ctx.storage.store(new Blob(["b"], { type: "image/jpeg" })),
+        takenAt: Date.now() - 1000,
+      }),
+    );
+    await t.mutation(internal.sidecar.setSnapshotActivity, {
+      snapshotId: older,
+      activity: "在玩《原神》",
+    });
+    await t.mutation(internal.sidecar.setSnapshotActivity, {
+      snapshotId: newer,
+      activity: "在看视频",
+    });
+    // Only fresh snapshots count: the 30-minute-old activity is ignored.
+    expect(
+      await t.query(internal.sidecar.latestActivityInternal, { sessionId }),
+    ).toBe("在看视频");
+
+    await t.mutation(internal.sidecar.setSnapshotActivity, {
+      snapshotId: newer,
+      activity: "长".repeat(80),
+    });
+    expect(
+      await t.query(internal.sidecar.latestActivityInternal, { sessionId }),
+    ).toHaveLength(40);
+  });
+
+  it("listSnapshots exposes the activity field for the feed chip", async () => {
+    const t = makeT();
+    const userId = await makeUser(t, "dev-act2", "阿泽");
+    const sessionId = await makeSession(t, userId);
+    const snapshotId = await t.run(async (ctx) =>
+      ctx.db.insert("snapshots", {
+        sessionId,
+        storageId: await ctx.storage.store(new Blob(["c"], { type: "image/jpeg" })),
+        takenAt: Date.now(),
+      }),
+    );
+    await t.mutation(internal.sidecar.setSnapshotActivity, {
+      snapshotId,
+      activity: "在写代码",
+    });
+    const list = await t.query(api.sidecar.listSnapshots, { sessionId });
+    expect(list[0].activity).toBe("在写代码");
+    expect(list[0].url).toBeTruthy();
+  });
+});
+
 describe("site files", () => {
   it("registerFile replaces a path and removeFile deletes the blob", async () => {
     const t = makeT();

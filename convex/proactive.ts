@@ -65,6 +65,49 @@ function webText(results: WebResult[]): string {
     .join("\n");
 }
 
+/** Compact view of the last few chat lines (for continuity without repeating). */
+function recentChatLines(
+  remarks: Array<{ role: string; text: string }>,
+): string[] {
+  return remarks
+    .filter((remark) => !remark.text.startsWith("⚠️"))
+    .slice(-6)
+    .map(
+      (remark) =>
+        `${remark.role === "user" ? "用户" : "你"}：${remark.text.slice(0, 80)}`,
+    );
+}
+
+/** What the user is doing right now, from the latest screen remark (if any). */
+async function latestActivity(
+  ctx: ActionCtx,
+  sessionId: Id<"sessions">,
+): Promise<string | null> {
+  try {
+    return await ctx.runQuery(internal.sidecar.latestActivityInternal, {
+      sessionId,
+    });
+  } catch {
+    return null;
+  }
+}
+
+/** Last few chat lines of a session, formatted for a prompt. */
+async function recentChat(
+  ctx: ActionCtx,
+  sessionId: Id<"sessions">,
+): Promise<string[]> {
+  try {
+    const remarks: Array<{ role: string; text: string }> = await ctx.runQuery(
+      internal.sidecar.listRemarksInternal,
+      { sessionId, limit: 12 },
+    );
+    return recentChatLines(remarks);
+  } catch {
+    return [];
+  }
+}
+
 /**
  * Ask the model to come up with something to bring up, possibly deciding it
  * needs fresh web info (returns a searchQuery), then phrase the opener.
@@ -75,6 +118,10 @@ async function composeProactive(
     persona: string;
     memories: string[];
     hint?: string;
+    /** What the user is doing on screen right now (from a recent screenshot). */
+    activity?: string | null;
+    /** Last few chat lines so the opener can continue the thread. */
+    recent?: string[];
     model: ReturnType<typeof getChatModel>;
   },
 ): Promise<{ text: string; usedSearch: boolean; topic: string }> {
@@ -82,13 +129,16 @@ async function composeProactive(
   const memoryLines = args.memories.length
     ? args.memories.map((line) => `- ${line}`).join("\n")
     : "（暂时没有关于用户的记忆）";
+  const activityLine = args.activity
+    ? `用户此刻屏幕上：${args.activity}（可以顺着这个聊，比如问问战况、难度、喜不喜欢；但别每句都只盯屏幕）\n`
+    : "";
+  const recentBlock = args.recent?.length
+    ? `最近的对话（别重复已经说过的）：\n${args.recent.join("\n")}\n`
+    : "";
   const plan = await generateText({
     model: args.model,
     system,
-    prompt: `${args.hint ? `（提示：${args.hint}）\n` : ""}（主动找话题）现在用户没说话，你想主动跟他聊一句。根据下面的记忆，想一个此刻合适的话题${args.hint ? "" : "（可以关心他提到过的事，或者顺着他的兴趣聊）"}。如果聊这个话题需要最新的网络资讯（例如他喜欢 AI/某个游戏，就可以聊最新动态），在 searchQuery 写一个搜索词；不需要就写 null。
-你记得的事：
-${memoryLines}
-只输出 JSON：{"topic":"想聊的话题或想说的话","searchQuery":null}`,
+    prompt: `${args.hint ? `（提示：${args.hint}）\n` : ""}（主动找话题）现在用户没说话，你想主动跟他聊一句。根据下面的记忆${args.activity ? "和他此刻在干嘛" : ""}，想一个此刻合适的话题${args.hint ? "" : "（可以关心他提到过的事，顺着他的兴趣聊，或者接着刚才的话题）"}。如果聊这个话题需要最新的网络资讯（例如他喜欢 AI/某个游戏，就可以聊最新动态），在 searchQuery 写一个搜索词；不需要就写 null。\n${activityLine}${recentBlock}你记得的事：\n${memoryLines}\n只输出 JSON：{"topic":"想聊的话题或想说的话","searchQuery":null}`,
   });
   const parsed = tryParseJson(plan.text);
   let topic = "";
@@ -165,8 +215,10 @@ export const deliverTopic = internalAction({
     if (!session) return;
     try {
       const memories = await gatherMemoryLines(ctx, args.userId);
+      const activity = await latestActivity(ctx, session._id);
       const system = systemFor(session.persona, memories);
-      const prompt = `（主动回访）用户这会儿没说话。之前你想着要问他一句：${topic.seed}。现在自然地开口问一句（别解释原因，别用模板腔，可以顺带一句自己的近况）。只输出要说的话本身。`;
+      const activityNote = activity ? `\n（你刚看到用户屏幕上：${activity}）` : "";
+      const prompt = `（主动回访）用户这会儿没说话。之前你想着要问他一句：${topic.seed}。现在自然地开口问一句（别解释原因，别用模板腔，可以顺带一句自己的近况）。${activityNote}只输出要说的话本身。`;
       const { text } = await generateText({
         model: getChatModel(),
         system,
@@ -212,9 +264,15 @@ export const suggestNow = action({
     await rateLimit(ctx, "llmGlobal");
     try {
       const memories = await gatherMemoryLines(ctx, userId);
+      const [activity, recent] = await Promise.all([
+        latestActivity(ctx, args.sessionId),
+        recentChat(ctx, args.sessionId),
+      ]);
       const result = await composeProactive(ctx, {
         persona: session.persona,
         memories,
+        activity,
+        recent,
         model: getChatModel(),
       });
       await ctx.runMutation(internal.sidecar.addAgentRemark, {
@@ -261,9 +319,15 @@ export const tick = internalAction({
       if (lastUser && now - lastUser < 3 * 60_000) continue;
       try {
         const memories = await gatherMemoryLines(ctx, user._id);
+        const [activity, recent] = await Promise.all([
+          latestActivity(ctx, session._id),
+          recentChat(ctx, session._id),
+        ]);
         const result = await composeProactive(ctx, {
           persona: session.persona,
           memories,
+          activity,
+          recent,
           model: getChatModel(),
         });
         await ctx.runMutation(internal.sidecar.addAgentRemark, {

@@ -51,7 +51,8 @@ const CHAT_JSON_FORMAT = `输出格式：只输出一个 JSON 对象，不要 ma
 {"reply":"要说的话","searchQuery":null,"memories":[{"text":"用户喜欢 AI","kind":"preference"}],"followUp":null}`;
 
 const REMARK_JSON_FORMAT = `输出格式：只输出一个 JSON 对象，不要 markdown、不要解释，例如：
-{"remark":"要说的话","score":7,"tags":["改bug"]}`;
+{"remark":"要说的话","score":7,"tags":["改bug"],"activity":"在写代码"}
+activity：用 4-12 个字话短标注用户此刻在干什么（如在玩《英雄联盟》、在写代码、在看视频、在刷网页）；看不清就写 null。`;
 
 function getAgent(): Agent {
   return new Agent(components.agent, {
@@ -215,6 +216,12 @@ export const reactToSnapshot = internalAction({
         { contextOptions: { recentMessages: 4 } },
       );
       const parsed = parseRemark(result.text);
+      if (parsed.activity) {
+        await ctx.runMutation(internal.sidecar.setSnapshotActivity, {
+          snapshotId: args.snapshotId,
+          activity: parsed.activity,
+        });
+      }
       await ctx.runMutation(internal.sidecar.addAgentRemark, {
         sessionId: args.sessionId,
         kind: "remark",
@@ -264,6 +271,10 @@ export const replyToUser = internalAction({
         .slice(-12);
       const memoryBlock = userId ? await gatherMemory(ctx, userId) : "";
       const images = await loadScreenImages(ctx, args.sessionId);
+      const activity = await ctx.runQuery(
+        internal.sidecar.latestActivityInternal,
+        { sessionId: args.sessionId },
+      );
       const system = withMemory(PERSONA_PROMPTS[session.persona], memoryBlock);
       const messages: ModelMessage[] = history.map(
         (remark: { role: string; text: string }) =>
@@ -284,7 +295,7 @@ export const replyToUser = internalAction({
       }
       parts.push({
         type: "text",
-        text: `${args.spoken ? "（用户是语音说的，转写可能有误差）" : ""}用户说：${args.text}\n${CHAT_JSON_FORMAT}`,
+        text: `${activity ? `（你刚看到用户屏幕上：${activity}）` : ""}${args.spoken ? "（用户是语音说的，转写可能有误差）" : ""}用户说：${args.text}\n${CHAT_JSON_FORMAT}`,
       });
       messages.push({ role: "user", content: parts } as ModelMessage);
 

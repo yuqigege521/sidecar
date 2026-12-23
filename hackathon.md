@@ -13,7 +13,7 @@
 - **Auth:** WorkOS
 - **AI models:** gpt-4o-mini (code default in `convex/llm.ts`; the deployment picks the real model through `OPENAI_MODEL`)
 - **Started:** 2026-12-22T21:10:58Z
-- **Last updated:** 2026-12-23T09:56:05Z
+- **Last updated:** 2026-12-23T10:10:03Z
 
 ## Partner evidence
 
@@ -69,3 +69,6 @@ Logic audit and fixes: (1) `listRemarks` returned the OLDEST 200 remarks, so a l
 
 ### 2026-12-23
 Added rate limiting for the endpoints that call paid services: registered the rate-limiter component (convex/rates.ts: per-caller token buckets keyed by the signed-in identity / user id / device id, plus shared `*Global` budgets), deployment installed component `rateLimiter` and its batch worker. `sidecar.ask` (6 burst, 20/min per user), `sidecar.look` (6 burst, 15/min), `proactive.suggestNow` (2 burst, 6/min), `tts.speak` (only uncached lines: 10 burst, 40/min), `voice.streamingToken` / `voice.listen` (4 burst each), `sidecar.generateUploadUrl` (20 burst, 60/min), `users.login` / `users.loginWithWorkos` (5 burst, 10/min per device/account) and new-conversation creation (4 burst, 10/min) now throw “操作太频繁了，N 秒后再试” when spent; caching TTS hits skip the limit and a limited TTS call falls back to the browser voice. 58 tests pass (3 new rate-limit tests using the component's convex-test helper); live check on the deployment: `generateUploadUrl` succeeded 25× then refused, same-device sign-in succeeded 5× then refused, another device unaffected (`convex/rates.ts`, `convex/convex.config.ts`, `convex/sidecar.ts`, `convex/users.ts`, `convex/tts.ts`, `convex/voice.ts`, `convex/proactive.ts`, `convex/sidecar.test.ts`, `README.md`).
+
+### 2026-12-23
+Experience polish so it talks like a normal friend: (1) every screen remark now also returns a short `activity` label (在玩《英雄联盟》/在写代码) — `parseRemark` reads it, `sidecar.setSnapshotActivity` stores it on the snapshot, and `sidecar.latestActivityInternal` returns the freshest one within 20 minutes; (2) the feed shows “它看出你在：…” next to the screenshot strip and the next chat reply is told what the user was just doing; (3) proactive openers (cron tick, “让它找个话题”, scheduled follow-ups) now get the latest activity plus the last few chat lines, so the friend can talk about the game and continue the thread instead of repeating it; (4) a “正在想怎么回你…” typing bubble shows in the feed while the last line is the user's; (5) the header has a “主动搭话 · 开/关” pill (`users.setProactive`) to silence or re-enable unprompted check-ins. 61 tests pass (new: activity parsing/clipping, activity storage + freshness lookup, `listSnapshots` exposes activity); live check: a fake game screenshot through `sidecar:look` came back with activity “在玩《英雄联盟》” and a scored remark (8/10) (`convex/parse.ts`, `convex/schema.ts`, `convex/sidecar.ts`, `convex/ai.ts`, `convex/proactive.ts`, `src/App.tsx`, `convex/parse.test.ts`, `convex/sidecar.test.ts`, `README.md`).

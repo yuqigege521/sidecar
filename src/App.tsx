@@ -1168,6 +1168,11 @@ function Feed({
   const totalScore = (remarks ?? []).filter(
     (remark) => remark.role === "agent" && remark.score !== undefined,
   );
+  const lastRemark = (remarks ?? [])[(remarks ?? []).length - 1];
+  const waitingReply = Boolean(live && !term.trim() && lastRemark?.role === "user");
+  const latestActivity = (snapshots ?? []).find(
+    (snapshot) => (snapshot as { activity?: string }).activity,
+  ) as { activity?: string } | undefined;
 
   return (
     <section className="card flex min-h-0 flex-col p-5 sm:p-6">
@@ -1250,11 +1255,24 @@ function Feed({
             />
           );
         })}
+        {waitingReply && (
+          <div className="anim-fade flex items-center gap-2.5">
+            <Orb size={30} pal={PERSONA_PAL[session.persona]}>
+              <PersonaIcon id={session.persona} size={15} />
+            </Orb>
+            <span className="inline-flex items-center gap-1.5 rounded-3xl rounded-tl-lg border border-[#e7e2d8] bg-white px-4 py-2.5 text-sm text-[#7c8088]">
+              <span className="anim-breathe inline-block h-1.5 w-1.5 rounded-full bg-[#101114]" />
+              正在想怎么回你…
+            </span>
+          </div>
+        )}
       </div>
       {snapshots && snapshots.length > 0 && (
         <div className="mt-4 flex items-center gap-2 overflow-x-auto border-t border-[#ece7dd] pt-3">
           <span className="shrink-0 text-[11px] text-[#9a958a]">
-            它看过的 {snapshots.length} 张屏幕
+            {latestActivity?.activity
+              ? `它看出你在：${latestActivity.activity} · 它看过的 ${snapshots.length} 张屏幕`
+              : `它看过的 ${snapshots.length} 张屏幕`}
           </span>
           {snapshots.map((snapshot) =>
             snapshot.url ? (
@@ -2043,6 +2061,27 @@ function AppShell({
   const [selectedId, setSelectedId] = useState<Id<"sessions"> | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const userId = user?._id ?? null;
+  const setProactive = useMutation(api.users.setProactive);
+  const [togglingProactive, setTogglingProactive] = useState(false);
+  const proactiveOn = user ? user.proactiveEnabled !== false : false;
+
+  // Let the user silence (or re-enable) the friend's unprompted check-ins.
+  const toggleProactive = async () => {
+    if (!user || togglingProactive) return;
+    setTogglingProactive(true);
+    try {
+      await setProactive({ userId: user._id, enabled: !proactiveOn });
+      setToast(
+        !proactiveOn
+          ? "已打开主动搭话：你不说话时它也会来找你"
+          : "已关闭主动搭话：它不会再主动开口",
+      );
+    } catch (error) {
+      setToast(`设置失败：${errorMessage(error)}`);
+    } finally {
+      setTogglingProactive(false);
+    }
+  };
 
   // Switching accounts (or signing out) must not leave the previous user's
   // conversation on screen.
@@ -2070,6 +2109,20 @@ function AppShell({
           </span>
           {user ? (
             <div className="ml-auto flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => void toggleProactive()}
+                disabled={togglingProactive}
+                aria-pressed={proactiveOn}
+                title="它会在你不说话的时候主动来找你搭话；点一下可以关掉"
+                className={`hidden shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-medium transition sm:inline-flex ${
+                  proactiveOn
+                    ? "border-violet-300 bg-violet-50 text-violet-700"
+                    : "border-[#e3ddd2] bg-white text-[#8a867c]"
+                }`}
+              >
+                {proactiveOn ? "主动搭话 · 开" : "主动搭话 · 关"}
+              </button>
               <span className="hidden text-sm text-[#4b4f57] sm:inline">
                 {user.nickname}
               </span>

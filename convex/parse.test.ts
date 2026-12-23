@@ -87,6 +87,19 @@ describe("parseRemark", () => {
   it("falls back when the remark is empty", () => {
     expect(parseRemark("   ").remark).toBe("（模型这次没说出话来）");
   });
+
+  it("reads the recognized activity label and drops empty or null ones", () => {
+    const withActivity = parseRemark(
+      '{"remark":"这波操作可以","score":8,"tags":["操作"],"activity":"在玩《英雄联盟》"}',
+    );
+    expect(withActivity.activity).toBe("在玩《英雄联盟》");
+    expect(withActivity.score).toBe(8);
+    expect(parseRemark('{"remark":"嗯","activity":null}').activity).toBeUndefined();
+    expect(parseRemark('{"remark":"嗯","activity":"  "}').activity).toBeUndefined();
+    expect(parseRemark("纯文本没有活动字段").activity).toBeUndefined();
+    // Long labels are clipped so they stay a chip, not a paragraph.
+    expect(parseRemark(JSON.stringify({ remark: "x", activity: "长".repeat(80) })).activity).toHaveLength(40);
+  });
 });
 
 describe("parseChatOutput", () => {

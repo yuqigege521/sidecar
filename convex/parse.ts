@@ -51,7 +51,13 @@ export function toTags(value: unknown): string[] {
   return [];
 }
 
-export type RemarkResult = { remark: string; score?: number; tags: string[] };
+export type RemarkResult = {
+  remark: string;
+  score?: number;
+  tags: string[];
+  /** Short label of what the user is doing on screen (e.g. “在玩《英雄联盟》”). */
+  activity?: string;
+};
 
 /** Accept either a JSON object or plain text from the model (screen remarks). */
 export function parseRemark(raw: string): RemarkResult {
@@ -67,8 +73,15 @@ export function parseRemark(raw: string): RemarkResult {
           : typeof record.text === "string"
             ? record.text.trim()
             : "";
+    const activityRaw = cleanNullableText(record.activity);
+    const activity = activityRaw ? activityRaw.slice(0, 40) : undefined;
     if (remark) {
-      return { remark, score: toScore(record.score), tags: toTags(record.tags) };
+      return {
+        remark,
+        score: toScore(record.score),
+        tags: toTags(record.tags),
+        ...(activity ? { activity } : {}),
+      };
     }
   }
   const stripped = text

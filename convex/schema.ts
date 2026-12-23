@@ -56,6 +56,8 @@ export default defineSchema({
     storageId: v.id("_storage"),
     takenAt: v.number(),
     note: v.optional(v.string()),
+    // What the model said the user was doing on screen (“在玩《英雄联盟》”).
+    activity: v.optional(v.string()),
   }).index("by_session", ["sessionId", "takenAt"]),
 
   remarks: defineTable({
