@@ -8,6 +8,7 @@ import type { Id } from "./_generated/dataModel";
 import { describeError, getChatModel, tryParseJson } from "./llm";
 import { assertCanAccessSessionFromAction } from "./authz";
 import { rateLimit } from "./rates";
+import { relatedMemoryLines } from "./memoryText";
 
 const TONE: Record<string, string> = {
   friend:
@@ -63,6 +64,27 @@ function webText(results: WebResult[]): string {
   return results
     .map((item, index) => `[${index + 1}] ${item.title}\n${item.url}\n${item.snippet}`)
     .join("\n");
+}
+
+/** Semantic recall from Supermemory for a topic (fails soft). */
+async function relatedMemory(
+  ctx: ActionCtx,
+  namespace: string | undefined,
+  query: string,
+  existing: string[],
+): Promise<string[]> {
+  if (!namespace) return [];
+  const q = query.trim().slice(0, 200);
+  if (q.length < 2) return [];
+  try {
+    const found: { facts: string[] } = await ctx.runAction(
+      internal.supermemory.search,
+      { namespace, query: q },
+    );
+    return relatedMemoryLines(found.facts, existing.join("\n"));
+  } catch {
+    return [];
+  }
 }
 
 /** Compact view of the last few chat lines (for continuity without repeating). */
@@ -122,6 +144,8 @@ async function composeProactive(
     activity?: string | null;
     /** Last few chat lines so the opener can continue the thread. */
     recent?: string[];
+    /** User id used as the Supermemory namespace for semantic recall. */
+    namespace?: string;
     model: ReturnType<typeof getChatModel>;
   },
 ): Promise<{ text: string; usedSearch: boolean; topic: string }> {
@@ -176,10 +200,16 @@ async function composeProactive(
     }
   }
 
+  const related = await relatedMemory(ctx, args.namespace, topic, args.memories);
+  const relatedBlock = related.length
+    ? `\n\n可能相关的旧记忆（自然用上，别硬提）：\n${related
+        .map((line) => `- ${line}`)
+        .join("\n")}`
+    : "";
   const say = await generateText({
     model: args.model,
     system,
-    prompt: `（主动开口）现在用你的口吻自然地跟用户开口说一句或两句，围绕这个念头：${topic}${extra}
+    prompt: `（主动开口）现在用你的口吻自然地跟用户开口说一句或两句，围绕这个念头：${topic}${extra}${relatedBlock}
 只输出要说的话本身。`,
   });
   const text = say.text
@@ -216,9 +246,18 @@ export const deliverTopic = internalAction({
     try {
       const memories = await gatherMemoryLines(ctx, args.userId);
       const activity = await latestActivity(ctx, session._id);
+      const related = await relatedMemory(
+        ctx,
+        args.userId,
+        `${topic.seed} ${topic.title}`,
+        memories,
+      );
       const system = systemFor(session.persona, memories);
       const activityNote = activity ? `\n（你刚看到用户屏幕上：${activity}）` : "";
-      const prompt = `（主动回访）用户这会儿没说话。之前你想着要问他一句：${topic.seed}。现在自然地开口问一句（别解释原因，别用模板腔，可以顺带一句自己的近况）。${activityNote}只输出要说的话本身。`;
+      const relatedNote = related.length
+        ? `\n（可能相关的旧记忆：${related.slice(0, 5).join("；")}）`
+        : "";
+      const prompt = `（主动回访）用户这会儿没说话。之前你想着要问他一句：${topic.seed}。现在自然地开口问一句（别解释原因，别用模板腔，可以顺带一句自己的近况）。${activityNote}${relatedNote}只输出要说的话本身。`;
       const { text } = await generateText({
         model: getChatModel(),
         system,
@@ -273,6 +312,7 @@ export const suggestNow = action({
         memories,
         activity,
         recent,
+        namespace: userId,
         model: getChatModel(),
       });
       await ctx.runMutation(internal.sidecar.addAgentRemark, {
@@ -328,6 +368,7 @@ export const tick = internalAction({
           memories,
           activity,
           recent,
+          namespace: user._id,
           model: getChatModel(),
         });
         await ctx.runMutation(internal.sidecar.addAgentRemark, {

@@ -7,6 +7,7 @@ import { components, internal } from "./_generated/api";
 import { internalAction, type ActionCtx } from "./_generated/server";
 import { describeError, getChatModel } from "./llm";
 import { parseChatOutput, parseRemark, parseSummary, tryParseJson } from "./parse";
+import { mergeMemoryLines, relatedMemoryLines } from "./memoryText";
 import type { Id } from "./_generated/dataModel";
 
 type Persona = "friend" | "roast" | "commentator" | "coach";
@@ -88,8 +89,37 @@ async function gatherMemory(
   } catch {
     // Supermemory is optional
   }
-  const merged = Array.from(new Set([...profileLines, ...localLines])).slice(0, 30);
+  const merged = mergeMemoryLines([profileLines, localLines], 30);
   return merged.map((line) => `- ${line}`).join("\n");
+}
+
+/**
+ * Semantic recall: older memories Supermemory finds relevant to this turn's
+ * text (not the whole profile — that is already in `gatherMemory`).
+ */
+async function gatherRelatedMemory(
+  ctx: ActionCtx,
+  userId: Id<"users">,
+  query: string,
+): Promise<string[]> {
+  const q = query.trim().slice(0, 200);
+  if (q.length < 2) return [];
+  try {
+    const found = await ctx.runAction(internal.supermemory.search, {
+      namespace: userId,
+      query: q,
+    });
+    return found.facts;
+  } catch {
+    return [];
+  }
+}
+
+function withRelated(system: string, lines: string[]): string {
+  if (lines.length === 0) return system;
+  return `${system}\n\n可能和当前话题相关的旧记忆（自然用上，别硬提）：\n${lines
+    .map((line) => `- ${line}`)
+    .join("\n")}`;
 }
 
 function withMemory(system: string, memoryBlock: string): string {
@@ -270,12 +300,22 @@ export const replyToUser = internalAction({
         .filter((remark: { text: string }) => !remark.text.startsWith("⚠️"))
         .slice(-12);
       const memoryBlock = userId ? await gatherMemory(ctx, userId) : "";
+      // Semantic recall for what was just said; fails soft without Supermemory.
+      const related = userId
+        ? relatedMemoryLines(
+            await gatherRelatedMemory(ctx, userId, args.text),
+            memoryBlock,
+          )
+        : [];
       const images = await loadScreenImages(ctx, args.sessionId);
       const activity = await ctx.runQuery(
         internal.sidecar.latestActivityInternal,
         { sessionId: args.sessionId },
       );
-      const system = withMemory(PERSONA_PROMPTS[session.persona], memoryBlock);
+      const system = withRelated(
+        withMemory(PERSONA_PROMPTS[session.persona], memoryBlock),
+        related,
+      );
       const messages: ModelMessage[] = history.map(
         (remark: { role: string; text: string }) =>
           ({
@@ -318,9 +358,16 @@ export const replyToUser = internalAction({
                   `[${index + 1}] ${item.title}\n${item.url}\n${item.snippet}`,
               )
               .join("\n");
+            // The web query is a good second chance to recall related memories.
+            const searchedRelated = userId
+              ? relatedMemoryLines(
+                  await gatherRelatedMemory(ctx, userId, out.searchQuery),
+                  `${memoryBlock}\n${related.join("\n")}`,
+                )
+              : [];
             const second = await generateText({
               model,
-              system,
+              system: withRelated(system, searchedRelated),
               messages: [
                 ...messages,
                 { role: "assistant", content: first.text } as ModelMessage,

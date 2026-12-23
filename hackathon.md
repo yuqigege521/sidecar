@@ -13,7 +13,7 @@
 - **Auth:** WorkOS
 - **AI models:** gpt-4o-mini (code default in `convex/llm.ts`; the deployment picks the real model through `OPENAI_MODEL`)
 - **Started:** 2026-12-22T21:10:58Z
-- **Last updated:** 2026-12-23T10:33:30Z
+- **Last updated:** 2026-12-23T10:50:00Z
 
 ## Partner evidence
 
@@ -78,3 +78,6 @@ Nickname fix: a WorkOS sign-in showed the placeholder “朋友” because the A
 
 ### 2026-12-23
 Added a scripted homepage demo (`DemoShowcase`): a Friday-evening moment where the friend comments on a League of Legends screen (activity label + 8/10 score), then proactively checks in about the driving exam it remembers, and answers a nervous reply with a web-backed tip (— with the matching chips from the real feed: 它看出你在 / 主动搭话 / 接话 / #联网 / 节目效果 and a 它记得的你 strip). It sits on the landing page between the feature chips and 最近的对话, and on the sign-in gate under the chips; the same bubble and orb components are used so it blends into the design. It replays in order via an IntersectionObserver when scrolled into view, with a 再看一遍 button. Verified on the live sign-in gate and on a device-mode build of the landing page: demo present, zero console errors, no horizontal overflow at 1440 px; screenshots in docs/screenshots (`src/App.tsx`, `README.md`, `docs/screenshots/demo-landing.png`, `docs/screenshots/demo-gate.png`).
+
+### 2026-12-23
+Wired Supermemory's semantic search into replies: before each chat turn the agent now asks Supermemory to search the user's namespace for memories relevant to what was just said, and does it a second time with the web search query when the model decides it needs fresh info; hits already covered by the always-on profile block are dropped (`convex/memoryText.ts`: `mergeMemoryLines`, `relatedMemoryLines`). Proactive openers use the same recall for their chosen topic, and scheduled follow-ups add related memories for the topic seed. Fails soft like the rest of Supermemory. 71 tests pass (8 new for the merge/dedupe helpers); deployed and live-checked with a fresh device user that taught a fact, waited for indexing, searched the namespace via `supermemory:search`, and asked about it (`convex/ai.ts`, `convex/proactive.ts`, `convex/memoryText.ts`, `convex/memoryText.test.ts`, `README.md`).

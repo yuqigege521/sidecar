@@ -21,7 +21,7 @@ Built for **Build Break** (https://buildbreak.sh) with **Convex**, **AssemblyAI*
 - **🎙 语音对话** — press “开始语音对话” and just talk. Your mic is streamed (16 kHz PCM) to AssemblyAI’s real-time streaming WebSocket through a short-lived token minted on the server. Every finished sentence goes to the agent, which replies out loud — by default through **AssemblyAI Text-to-Speech** (`convex/tts.ts`, cached in Convex file storage), with the browser’s speech synthesis as a fallback. The voice pill in the chat header lets you pick the engine, a voice (8 AssemblyAI voices incl. Mandarin Hongbin and Cantonese Hei-tung, or any browser voice) and a delivery style (自然 / 低沉 / 清亮 / 连珠炮). Start talking while it speaks and it stops (barge-in).
 - **🖥 屏幕感知** — share a screen (or one window / tab) with the browser picker. The client grabs the first frame immediately, then keeps capturing every 5 s or 15 s depending on the cadence you pick (or stays silent). “让它看一眼” grabs one on demand. Each capture is stored in Convex file storage and commented on by the vision model; the latest screenshots also travel with your next chat messages.
 - **🎮 看得出你在干什么** — every screen remark also carries a short `activity` label (“在玩《英雄联盟》”/“在写代码”) that is stored on the snapshot. The feed shows it (“它看出你在：…”), the next chat reply knows what you were just doing, and proactive openers (“让它找个话题” / cron) use it to talk about the game and pick up the recent thread instead of repeating it.
-- **🧠 长期记忆** — after every exchange the model extracts facts, preferences and events about you. They are saved to a Convex `memories` table (shown in the “它记得的你” panel, deletable one by one) and to Supermemory (namespace = your user) for profile + semantic recall on later turns.
+- **🧠 长期记忆** — after every exchange the model extracts facts, preferences and events about you. They are saved to a Convex `memories` table (shown in the “它记得的你” panel, deletable one by one) and to Supermemory (namespace = your user). Before each reply the always-on profile plus local memories are injected, and Supermemory is also asked to semantically search the user's older memories for the current message (and again with the web search query when the model decides to search), with duplicates dropped.
 - **🌐 联网搜索** — when a reply needs fresh information the model asks for a web search, Firecrawl searches, and the answer is rewritten from the results (marked `#联网`).
 - **✨ 主动搭话** — if you mention something that resolves later (“驾照考试在下个月”), it schedules a follow-up and comes back to ask how it went. A 30-minute cron looks for something to bring up for users with proactive check-ins on, using memories, the latest screen activity and the recent chat lines + optional web search. There is also a manual “让它找个话题” button, and a “主动搭话 · 开/关” pill in the header to switch check-ins off.
 - **人格** — 老友 (default, anything-goes companion), 损友 (roast), 解说员 (commentator) and 教练 (coach).
@@ -58,7 +58,8 @@ convex/
   sidecar.ts         sessions, uploads, remarks, memories, topics, activity, search
   ai.ts              personas; greet / reactToSnapshot / replyToUser / summarizeSession
   web.ts             Firecrawl search action
-  supermemory.ts     Supermemory profile / remember / search actions
+  supermemory.ts     Supermemory profile / remember / search / forget actions
+  memoryText.ts      pure helpers merging memory + semantic hits (unit tested)
   proactive.ts       topic generation, follow-up delivery, cron tick
   crons.ts           proactive check-ins every 30 minutes
   voice.ts           AssemblyAI streaming token + one-shot transcription
