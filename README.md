@@ -116,7 +116,8 @@ convex/
   convex.config.ts   rate-limiter component + declared env vars
 src/
   App.tsx            root: WorkOS AuthKit or device-mode flow
-  main.tsx           ConvexProviderWithAuthKit + AuthKitProvider when WorkOS is on
+  main.tsx           ConvexProviderWithAuthKit + AuthKitProvider; replaces /callback
+                       with / after AuthKit successfully consumes the login result
   index.css          design system
   ui/
     Auth.tsx           gate hero, device sign-in, WorkOS sign-in
@@ -147,6 +148,7 @@ src/
     utterance.ts       short-pause turn aggregation + lone-filler filtering (unit tested)
     frames.ts          screen fingerprint / change trigger / stuck recheck (unit tested)
     audio.ts           mic audio downsampling to 16 kHz PCM (unit tested)
+    authRedirect.ts    normalize the completed WorkOS callback to / (unit tested)
     desktop.ts         Electron preload bridge types/helpers
 electron/
   main.cjs           tray, global hotkey, desktopCapturer screen capture, pointer overlay

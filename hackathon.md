@@ -13,7 +13,7 @@
 - **Auth:** WorkOS
 - **AI models:** gpt-4o-mini (code default in `convex/llm.ts`; the deployment picks the real model through `OPENAI_MODEL`)
 - **Started:** 2026-12-22T21:10:58Z
-- **Last updated: 2026-12-24T23:19:24Z
+- **Last updated: 2026-12-24T23:30:11Z
 
 ## Partner evidence
 
@@ -156,3 +156,6 @@ Refactor round (agreed with the user after an architecture review): (1) **fronte
 
 ### 2026-12-24
 Voice endpointing fix (user reported replies arriving mid-thought, plus two standalone “嗯” bubbles they hadn't meant as questions). `VoiceChatPanel` used to call `ask` for every AssemblyAI `end_of_turn` and stop TTS on every `SpeechStarted`. Added `src/lib/utterance.ts` / `TurnAggregator`: after a finalized turn, wait **1800 ms** of quiet; a substantive new partial cancels the countdown, and later finalized turns at short pauses are joined into **one** user message. AssemblyAI now gets `min_turn_silence=700`, `max_turn_silence=1600` (its semantic/entity-aware detection remains on); so an ordinary complete sentence takes roughly 2.5 seconds before submission, but continuations during pauses don't cause premature replies. Lone fillers `嗯` / `嗯嗯` / `嗯哼` / `呃` / `额` / `hmm` / `um` / `uh`… never become standalone questions. Barge-in now waits for substantive recognized text, rather than an unfiltered speech-start event. `src/lib/speech.ts` retains up to 8 recent spoken sentences and uses a 30-second echo-comparison window while playback is active (4 seconds when quiet), rather than only comparing the most recent sentence for 4 seconds. Single-character text no longer matches echo solely because it occurs somewhere in a longer spoken sentence. Added `src/lib/utterance.test.ts` (10 fake-timer tests) + i18n strings; the browser e2e now mocks only AssemblyAI's WS while using a local app and the deployed backend: it verifies no user bubble during the first pause, continued speech merging, two standalone “嗯。” producing no user bubble, and the typed conversation + deletion still work. Full e2e passed, no console errors. 217 unit tests + build passed. Published `index-D5fINF9u.js`.
+
+### 2026-12-24
+Auth callback URL cleanup: after WorkOS sign-in the app used to remain at `/callback` (AuthKit removes only the code/state query parameters, not the pathname). `AuthKitProvider` now uses `onRedirectCallback` and `src/lib/authRedirect.ts` to replace the completed callback with `/` using `history.replaceState`, without a reload or an extra Back entry. `WorkosRoot` also normalizes the path once auth settles for direct callback visits / failed exchanges. OAuth callback `state.returnTo` is deliberately not trusted or followed, avoiding an open redirect. Added 4 unit tests and a live bare-callback e2e check. 221 unit tests passed; build and lint (no errors in the changed auth modules) passed; published `index-y9kagrZZ.js`. A real WorkOS credential exchange remains a user acceptance check because no account credentials were used in testing.

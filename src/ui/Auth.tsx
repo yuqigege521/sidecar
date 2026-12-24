@@ -7,6 +7,7 @@ import { useAuth } from "@workos-inc/authkit-react";
 import { api } from "../../convex/_generated/api";
 import { type Doc } from "../../convex/_generated/dataModel";
 import { t } from "../lib/i18n";
+import { authCleanupUrl } from "../lib/authRedirect";
 import { FEATURES } from "./personas";
 import { errorMessage, OrbHero } from "./common";
 import { DemoShowcase } from "./DemoShowcase";
@@ -116,7 +117,8 @@ export function DeviceRoot() {
       <form
         className="anim-rise mt-12 flex w-full max-w-xl flex-col gap-2.5 sm:flex-row"
         style={{ animationDelay: "280ms" }}
-        onSubmit={async (event) => {
+        onSubmit={(event) => {
+          void (async () => {
           event.preventDefault();
           if (loggingIn) return;
           setLoggingIn(true);
@@ -132,6 +134,7 @@ export function DeviceRoot() {
           } finally {
             setLoggingIn(false);
           }
+          })();
         }}
       >
         <label htmlFor="nickname" className="sr-only">
@@ -172,13 +175,18 @@ export function WorkosRoot() {
   const [claimError, setClaimError] = useState<string | null>(null);
   const suggestedName = workosDisplayName(profile);
 
+  // The successful callback is cleaned in AuthKitProvider. Also handle failed
+  // exchanges, cancelled requests, or someone opening /callback directly.
+  useEffect(() => {
+    if (authLoading) return;
+    const home = authCleanupUrl(window.location.href);
+    if (home) window.history.replaceState(null, "", home);
+  }, [authLoading]);
+
   // First sign-in: create the Convex user row for this WorkOS identity.
   const claiming = isAuthenticated && me === null;
   useEffect(() => {
-    if (!claiming) {
-      setClaimError(null);
-      return;
-    }
+    if (!claiming) return;
     let cancelled = false;
     let retries = 0;
     let timer: number | undefined;

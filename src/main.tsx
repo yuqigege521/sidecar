@@ -5,6 +5,7 @@ import { AuthKitProvider, useAuth } from "@workos-inc/authkit-react";
 import { ConvexProviderWithAuthKit } from "@convex-dev/workos";
 import "./index.css";
 import App from "./App.tsx";
+import { authCleanupUrl } from "./lib/authRedirect";
 
 const convex = new ConvexReactClient(import.meta.env.VITE_CONVEX_URL as string);
 
@@ -25,7 +26,19 @@ function Root() {
     );
   }
   return (
-    <AuthKitProvider clientId={workosClientId} redirectUri={workosRedirectUri}>
+    <AuthKitProvider
+      clientId={workosClientId}
+      redirectUri={workosRedirectUri}
+      onRedirectCallback={() => {
+        // AuthKit exchanges the code and strips its query params, but leaves
+        // /callback as the pathname. Finish the SPA navigation without reload.
+        const home = authCleanupUrl(
+          window.location.href,
+          new URL(workosRedirectUri).pathname,
+        );
+        if (home) window.history.replaceState(null, "", home);
+      }}
+    >
       <ConvexProviderWithAuthKit client={convex} useAuth={useAuth}>
         <App />
       </ConvexProviderWithAuthKit>

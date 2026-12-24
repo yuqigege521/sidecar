@@ -159,6 +159,12 @@ async function checkGate() {
     check("toggle back to 中文", back && (await page.evaluate(() => document.documentElement.lang)) === "zh-CN");
     check("Chinese copy is back", backText.includes("使用 WorkOS 登录") || backText.includes("先不登录"));
     check("no console errors", errors.length === 0, errors.join(" | ") || undefined);
+
+    // A callback without a login in progress should not remain as the app URL.
+    // (The successful exchange uses the same post-auth pathname cleanup.)
+    await page.goto(new URL("/callback", TARGET).href, { waitUntil: "networkidle2", timeout: 60000 });
+    await settle(page, 1200);
+    check("a bare auth callback is normalized to home", (await page.evaluate(() => window.location.pathname)) === "/");
   } finally {
     await browser.close();
   }
