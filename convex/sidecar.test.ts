@@ -182,6 +182,28 @@ describe("users", () => {
       "小李",
     );
   });
+
+  it("setLang stores the interface language and is owner-only", async () => {
+    const t = makeT();
+    const alice = t.withIdentity({ subject: "user_LANG_A", name: "Alice" });
+    const aliceId = await alice.mutation(api.users.loginWithWorkos, {});
+    const bob = t.withIdentity({ subject: "user_LANG_B", name: "Bob" });
+    await bob.mutation(api.users.loginWithWorkos, {});
+
+    await alice.mutation(api.users.setLang, { userId: aliceId, lang: "en" });
+    expect((await alice.query(api.users.me, {}))?.lang).toBe("en");
+    await alice.mutation(api.users.setLang, { userId: aliceId, lang: "zh" });
+    expect((await alice.query(api.users.me, {}))?.lang).toBe("zh");
+    await expect(
+      bob.mutation(api.users.setLang, { userId: aliceId, lang: "en" }),
+    ).rejects.toThrow();
+    // Device-mode users (no WorkOS identity) can set it too.
+    const deviceId = await makeUser(t, "dev-lang", "阿泽");
+    await t.mutation(api.users.setLang, { userId: deviceId, lang: "en" });
+    expect((await t.query(api.users.getByDevice, { deviceId: "dev-lang" }))?.lang).toBe(
+      "en",
+    );
+  });
 });
 
 describe("memories", () => {

@@ -16,6 +16,7 @@ import {
   sentencePrefix,
 } from "./parse";
 import { mergeMemoryLines, relatedMemoryLines } from "./memoryText";
+import { withLanguage } from "./lang";
 import { trackUsage } from "./usageTrack";
 import type { Id } from "./_generated/dataModel";
 
@@ -188,15 +189,22 @@ export const greet = internalAction({
     });
     if (!session) return;
     try {
-      const memoryBlock = session.userId
-        ? await gatherMemory(ctx, session.userId)
-        : "";
+      const [memoryBlock, userRow] = await Promise.all([
+        session.userId ? gatherMemory(ctx, session.userId) : Promise.resolve(""),
+        session.userId
+          ? ctx.runQuery(internal.users.getInternal, { userId: session.userId })
+          : Promise.resolve(null),
+      ]);
+      const lang = (userRow as { lang?: string } | null)?.lang ?? null;
       const agent = getAgent();
       const result = await agent.generateText(
         ctx,
         { threadId: session.threadId },
         {
-          system: withMemory(PERSONA_PROMPTS[session.persona], memoryBlock),
+          system: withLanguage(
+            withMemory(PERSONA_PROMPTS[session.persona], memoryBlock),
+            lang,
+          ),
           prompt:
             session.persona === "friend"
               ? "（开场）你刚坐过来，用一句符合你人设的话跟用户打个招呼。如果“你记得的事”里有能自然带上的，就顺口提一句；也可以问问他这会儿在忙什么、在玩什么。只说这一句口语话，不要 JSON。"
@@ -269,14 +277,21 @@ export const reactToSnapshot = internalAction({
         return;
       }
       // Read the screenshot and the memory block side by side.
-      const [snapshot, memoryBlock] = await Promise.all([
+      const [snapshot, memoryBlock, userRow] = await Promise.all([
         ctx.runQuery(internal.sidecar.getSnapshotInternal, {
           snapshotId: args.snapshotId,
         }),
         session.userId
           ? gatherMemory(ctx, session.userId)
           : Promise.resolve(""),
+        session.userId
+          ? ctx.runQuery(internal.users.getInternal, { userId: session.userId })
+          : Promise.resolve(null),
       ]);
+      const systemPrompt = withLanguage(
+        withMemory(PERSONA_PROMPTS[session.persona], memoryBlock),
+        (userRow as { lang?: string } | null)?.lang ?? null,
+      );
       if (!snapshot) throw new Error("找不到截图");
       const blob = await ctx.storage.get(snapshot.storageId);
       if (!blob) throw new Error("截图文件丢失");
@@ -368,7 +383,7 @@ export const reactToSnapshot = internalAction({
         ctx,
         { threadId: session.threadId },
         {
-          system: withMemory(PERSONA_PROMPTS[session.persona], memoryBlock),
+          system: systemPrompt,
           prompt,
         },
         { contextOptions: { recentMessages: 4 } },
@@ -404,7 +419,7 @@ export const reactToSnapshot = internalAction({
               .join("\n");
             const second = await generateText({
               model: getChatModel(),
-              system: withMemory(PERSONA_PROMPTS[session.persona], memoryBlock),
+              system: systemPrompt,
               messages: [
                 ...prompt,
                 { role: "assistant", content: result.text } as ModelMessage,
@@ -516,7 +531,7 @@ export const replyToUser = internalAction({
       // Every input is fetched in parallel (history, memory profile, semantic
       // recall, screenshots, activity) so a reply waits for the slowest one
       // instead of for all of them in turn.
-      const [remarks, memoryBlock, relatedFacts, screen, activity] =
+      const [remarks, memoryBlock, relatedFacts, screen, activity, userRow] =
         await Promise.all([
           ctx.runQuery(internal.sidecar.listRemarksInternal, {
             sessionId: args.sessionId,
@@ -530,6 +545,9 @@ export const replyToUser = internalAction({
           ctx.runQuery(internal.sidecar.latestActivityInternal, {
             sessionId: args.sessionId,
           }),
+          userId
+            ? ctx.runQuery(internal.users.getInternal, { userId })
+            : Promise.resolve(null),
         ]);
       // The just-saved user message is the last row; it goes in as the live turn.
       const history = remarks
@@ -538,9 +556,12 @@ export const replyToUser = internalAction({
         .slice(-12);
       const related = relatedMemoryLines(relatedFacts, memoryBlock);
       const { images, newestId } = screen;
-      const system = withRelated(
-        withMemory(PERSONA_PROMPTS[session.persona], memoryBlock),
-        related,
+      const system = withLanguage(
+        withRelated(
+          withMemory(PERSONA_PROMPTS[session.persona], memoryBlock),
+          related,
+        ),
+        (userRow as { lang?: string } | null)?.lang ?? null,
       );
       const messages: ModelMessage[] = history.map(
         (remark: { role: string; text: string }) =>
@@ -731,9 +752,7 @@ export const replyToUser = internalAction({
           }
         }
         if (out.followUp) {
-          const user = await ctx.runQuery(internal.users.getInternal, {
-            userId,
-          });
+          const user = userRow;
           const topicId = await ctx.runMutation(internal.sidecar.createTopic, {
             userId,
             title: out.followUp.slice(0, 60),
@@ -767,6 +786,12 @@ export const summarizeSession = internalAction({
     });
     if (!session) return;
     try {
+      const userRow = session.userId
+        ? await ctx.runQuery(internal.users.getInternal, {
+            userId: session.userId,
+          })
+        : null;
+      const lang = (userRow as { lang?: string } | null)?.lang ?? null;
       const remarks = await ctx.runQuery(internal.sidecar.listRemarksInternal, {
         sessionId,
       });
@@ -782,15 +807,20 @@ export const summarizeSession = internalAction({
         await ctx.runMutation(internal.sidecar.addAgentRemark, {
           sessionId,
           kind: "summary",
-          text: "这场还没聊上几句就散场了，下次多陪我聊会儿。",
+          text:
+            lang === "en"
+              ? "This session ended before we really got talking — stay a little longer next time."
+              : "这场还没聊上几句就散场了，下次多陪我聊会儿。",
           tags: [],
         });
         return;
       }
       const generated = await generateText({
         model: getChatModel(),
-        system:
+        system: withLanguage(
           "你是一个温暖的陪玩搭子。根据这场会话的记录，写一份这一场收尾的小结：回顾聊了什么、一起看了什么，一两句亮点，再给一条可选的建议。只说记录里有的内容，口语化，不要 markdown 语法符号。",
+          lang,
+        ),
         prompt: `会话标题：${session.title}\n这里是整场的记录：\n${log}\n\n请写这一场的小结。只输出一个 JSON 对象，不要 markdown，例如：{"headline":"一句话标题","highlights":["亮点1","亮点2"],"advice":"一条建议"}（overallScore 可省略）`,
       });
       await trackUsage(ctx, {

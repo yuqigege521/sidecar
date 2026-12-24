@@ -1,0 +1,80 @@
+import { describe, expect, it } from "vitest";
+import {
+  LANGUAGES,
+  LANGUAGE_STORAGE_KEY,
+  langTag,
+  loadLang,
+  localizeServerError,
+  translate,
+} from "./i18n";
+
+describe("translate", () => {
+  it("returns the Chinese source as-is for zh", () => {
+    expect(translate("zh", "老友")).toBe("老友");
+    expect(translate("zh", "抓屏失败：{0}", "x")).toBe("抓屏失败：x");
+  });
+
+  it("uses the English dictionary for en", () => {
+    expect(translate("en", "老友")).toBe("Buddy");
+    expect(translate("en", "抓屏失败：{0}", "boom")).toBe(
+      "Screen capture failed: boom",
+    );
+  });
+
+  it("fills {0} {1} placeholders and leaves unknown ones alone", () => {
+    expect(translate("en", "最近 1 小时 {0} / {1} 次", 3, 120)).toBe(
+      "Last hour 3 / 120",
+    );
+    expect(translate("zh", "（{0}）Sidecar 旁白", 2)).toBe("（2）Sidecar 旁白");
+    expect(translate("en", "只有 {0} 和 {1}", "a")).toBe("只有 a 和 {1}");
+  });
+
+  it("falls back to the Chinese text when a key has no translation", () => {
+    expect(translate("en", "还没有翻译的一句话")).toBe("还没有翻译的一句话");
+  });
+
+  it("Chinese template with placeholders still fills them in", () => {
+    expect(translate("zh", "模型调用 {0} 次", 5)).toBe("模型调用 5 次");
+  });
+});
+
+describe("loadLang / langTag / LANGUAGES", () => {
+  const store = (value: string | null) => ({
+    getItem: (key: string) => (key === LANGUAGE_STORAGE_KEY ? value : null),
+  });
+
+  it("defaults to zh and accepts en", () => {
+    expect(loadLang(store(null))).toBe("zh");
+    expect(loadLang(store("en"))).toBe("en");
+    expect(loadLang(store("zh"))).toBe("zh");
+    expect(loadLang(store("fr"))).toBe("zh");
+    expect(loadLang(null)).toBe("zh");
+  });
+
+  it("maps to BCP-47 tags", () => {
+    expect(langTag("zh")).toBe("zh-CN");
+    expect(langTag("en")).toBe("en");
+  });
+
+  it("lists both languages", () => {
+    expect(LANGUAGES.map((l) => l.id)).toEqual(["zh", "en"]);
+  });
+});
+
+describe("localizeServerError", () => {
+  it("is a no-op in zh", () => {
+    expect(localizeServerError("操作太频繁了，5 秒后再试", "zh")).toBe(
+      "操作太频繁了，5 秒后再试",
+    );
+  });
+
+  it("rewrites known server errors in en and leaves others untouched", () => {
+    expect(localizeServerError("操作太频繁了，5 秒后再试", "en")).toBe(
+      "Too fast — try again in 5s",
+    );
+    expect(localizeServerError("找不到这场会话", "en")).toBe("Session not found");
+    expect(localizeServerError("something else entirely", "en")).toBe(
+      "something else entirely",
+    );
+  });
+});

@@ -4,6 +4,14 @@ import { useAuth } from "@workos-inc/authkit-react";
 import { api } from "../convex/_generated/api";
 import type { Doc, Id } from "../convex/_generated/dataModel";
 import { downsampleToInt16 } from "./lib/audio";
+import {
+  getLang,
+  langTag,
+  localizeServerError,
+  setLang,
+  t,
+  type Lang,
+} from "./lib/i18n";
 import { sentencePrefix, splitSentences } from "./lib/speak";
 import { looksLikeEcho } from "./lib/echo";
 import {
@@ -29,10 +37,10 @@ import {
 } from "./lib/voice";
 
 const PERSONAS = [
-  { id: "friend", label: "老友", desc: "陪你玩、什么都聊，好奇你在干嘛" },
-  { id: "roast", label: "损友", desc: "嘴替吐槽，损但不恶毒" },
-  { id: "commentator", label: "解说员", desc: "实时解说你的操作" },
-  { id: "coach", label: "教练", desc: "先损一句，再给建议" },
+  { id: "friend", label: t("老友"), desc: t("陪你玩、什么都聊，好奇你在干嘛") },
+  { id: "roast", label: t("损友"), desc: t("嘴替吐槽，损但不恶毒") },
+  { id: "commentator", label: t("解说员"), desc: t("实时解说你的操作") },
+  { id: "coach", label: t("教练"), desc: t("先损一句，再给建议") },
 ] as const;
 
 type PersonaId = (typeof PERSONAS)[number]["id"];
@@ -67,16 +75,18 @@ const PERSONA_PITCH: Record<PersonaId, number> = {
 };
 
 const CADENCES = [
-  { label: "静默", seconds: 0 },
-  { label: "很少", seconds: 45 },
-  { label: "偶尔", seconds: 15 },
-  { label: "话痨", seconds: 5 },
+  { label: t("静默"), seconds: 0 },
+  { label: t("很少"), seconds: 45 },
+  { label: t("偶尔"), seconds: 15 },
+  { label: t("话痨"), seconds: 5 },
 ] as const;
 
-const FEATURES = ["语音实时对话", "屏幕感知", "长期记忆", "主动找话题", "联网搜索"];
+const FEATURES = [t("语音实时对话"), t("屏幕感知"), t("长期记忆"), t("主动找话题"), t("联网搜索")];
 
 function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  return localizeServerError(
+    error instanceof Error ? error.message : String(error),
+  );
 }
 
 /** True on narrow (phone) viewports: orb rows shrink so nothing overflows. */
@@ -161,24 +171,23 @@ function stopSpeaking() {
   }
 }
 
-const BASE_TITLE =
-  typeof document !== "undefined" && document.title
-    ? document.title
-    : "Sidecar 旁白 — 看得见你屏幕的语音搭子";
+const BASE_TITLE = t("Sidecar 旁白 — 看得见你屏幕的语音搭子");
+// index.html carries the Chinese title; in English mode replace it right away.
+if (typeof document !== "undefined") document.title = BASE_TITLE;
 let unreadCount = 0;
 
 /** Background tab: bump the tab title and (if allowed) show a system notification. */
 function notifyBackground(text: string) {
   if (typeof document === "undefined" || !document.hidden) return;
   unreadCount += 1;
-  document.title = `（${unreadCount}）Sidecar 旁白`;
+  document.title = t("（{0}）Sidecar 旁白", unreadCount);
   getDesktopBridge()?.setUnread?.(unreadCount);
   try {
     if (
       typeof Notification !== "undefined" &&
       Notification.permission === "granted"
     ) {
-      new Notification("Sidecar 旁白", {
+      new Notification(t("Sidecar 旁白"), {
         body: text.slice(0, 120),
         tag: "sidecar",
       });
@@ -351,7 +360,7 @@ async function uploadBlob(
     headers: { "Content-Type": blob.type || "application/octet-stream" },
     body: blob,
   });
-  if (!response.ok) throw new Error(`上传失败 (${response.status})`);
+  if (!response.ok) throw new Error(t("上传失败 ({0})", response.status));
   const { storageId } = (await response.json()) as {
     storageId: Id<"_storage">;
   };
@@ -660,12 +669,12 @@ function ScreenPanel({
       if (res && res.overBudget) {
         budgetUntilRef.current = Date.now() + 5 * 60_000;
         setBudgetHit(true);
-        onToast("这个小时看屏次数到上限了，先歇一会儿");
+        onToast(t("这个小时看屏次数到上限了，先歇一会儿"));
       } else if (budgetHit) {
         setBudgetHit(false);
       }
     } catch (error) {
-      onToast(`抓屏失败：${errorMessage(error)}`);
+      onToast(t("抓屏失败：{0}", errorMessage(error)));
     } finally {
       busyRef.current = false;
       setCapturing(false);
@@ -676,7 +685,7 @@ function ScreenPanel({
     if (busyRef.current || !live) return;
     const video = videoRef.current;
     if (!video || video.videoWidth === 0) {
-      onToast("先选择要分享的屏幕 / 标签页");
+      onToast(t("先选择要分享的屏幕 / 标签页"));
       return;
     }
     await sendScreenshot(async () => {
@@ -692,7 +701,7 @@ function ScreenPanel({
       const blob = await new Promise<Blob | null>((resolve) =>
         canvas.toBlob(resolve, "image/jpeg", 0.72),
       );
-      if (!blob) throw new Error("抓帧失败");
+      if (!blob) throw new Error(t("抓帧失败"));
       return blob;
     }, auto, note);
   };
@@ -702,7 +711,7 @@ function ScreenPanel({
     if (!desktop) return;
     await sendScreenshot(async () => {
       const dataUrl = await desktop.capture();
-      if (!dataUrl) throw new Error("没有拿到屏幕画面");
+      if (!dataUrl) throw new Error(t("没有拿到屏幕画面"));
       return await dataUrlToBlob(dataUrl);
     }, auto, note);
   };
@@ -762,7 +771,7 @@ function ScreenPanel({
 
   const startShare = async () => {
     if (!navigator.mediaDevices?.getDisplayMedia) {
-      onToast("这个浏览器不支持屏幕共享，换 Chrome / Edge 试试");
+      onToast(t("这个浏览器不支持屏幕共享，换 Chrome / Edge 试试"));
       return;
     }
     try {
@@ -791,7 +800,7 @@ function ScreenPanel({
         setSharing(false);
       });
     } catch (error) {
-      onToast(`没有拿到屏幕：${errorMessage(error)}`);
+      onToast(t("没有拿到屏幕：{0}", errorMessage(error)));
     }
   };
 
@@ -810,24 +819,24 @@ function ScreenPanel({
       <div className="flex items-center justify-between gap-3">
         <div>
           <h2 className="text-[15px] font-bold tracking-tight text-[#101114]">
-            屏幕感知
+            {t("屏幕感知")}
           </h2>
           <p className="mt-0.5 text-xs text-[#7c8088]">
             {desktop
-              ? "桌面版：直接抓主屏，无需选屏；全局热键 Ctrl+Shift+Space"
-              : "共享后每几秒自动抓拍，让它知道你在看什么"}
+              ? t("桌面版：直接抓主屏，无需选屏；全局热键 Ctrl+Shift+Space")
+              : t("共享后每几秒自动抓拍，让它知道你在看什么")}
           </p>
         </div>
         {desktop ? (
           <span className="shrink-0 whitespace-nowrap rounded-full border border-[#c7d2fe] bg-indigo-50 px-2.5 py-1 text-[10px] font-semibold text-indigo-700">
-            桌面模式
+            {t("桌面模式")}
           </span>
         ) : sharing ? (
           <button
             onClick={stopShare}
             className="btn-line shrink-0 whitespace-nowrap px-3.5 py-1.5 text-xs"
           >
-            停止共享
+            {t("停止共享")}
           </button>
         ) : (
           <button
@@ -835,7 +844,7 @@ function ScreenPanel({
             disabled={!live}
             className="btn-dark shrink-0 whitespace-nowrap px-4 py-2 text-xs"
           >
-            选择屏幕
+            {t("选择屏幕")}
           </button>
         )}
       </div>
@@ -850,12 +859,12 @@ function ScreenPanel({
         {sharing && !watchingPaused && (
           <span className="absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-full bg-[#101114]/85 px-2.5 py-1 text-[10px] font-semibold text-white">
             <span className="anim-breathe h-1.5 w-1.5 rounded-full bg-rose-400" />
-            共享中
+            {t("共享中")}
           </span>
         )}
         {watchingPaused && (
           <span className="absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-full bg-[#101114]/85 px-2.5 py-1 text-[10px] font-semibold text-white">
-            已暂停看屏
+            {t("已暂停看屏")}
           </span>
         )}
         {!sharing && (
@@ -866,12 +875,12 @@ function ScreenPanel({
               <span className="h-9 w-9 rounded-full bg-[#d2cabb]" />
             </div>
             <p className="mt-1 text-sm font-medium text-[#4b4f57]">
-              {desktop ? "桌面版已就绪" : "还没有共享屏幕"}
+              {desktop ? t("桌面版已就绪") : t("还没有共享屏幕")}
             </p>
             <p className="max-w-xs text-[11px] leading-relaxed text-[#8a867c]">
               {desktop
-                ? "点「让它看一眼」，或按 Ctrl+Shift+Space（托盘菜单也行）— 会直接抓主屏发给搭子"
-                : "点右上角「选择屏幕」，选整个屏幕、某个窗口或标签页；共享后会立刻抓第一帧"}
+                ? t("点「让它看一眼」，或按 Ctrl+Shift+Space（托盘菜单也行）— 会直接抓主屏发给搭子")
+                : t("点右上角「选择屏幕」，选整个屏幕、某个窗口或标签页；共享后会立刻抓第一帧")}
             </p>
           </div>
         )}
@@ -882,14 +891,14 @@ function ScreenPanel({
           disabled={!live || capturing || watchingPaused}
           className="btn-dark px-4 py-2 text-sm"
         >
-          {capturing ? "它正在看…" : "让它看一眼"}
+          {capturing ? t("它正在看…") : t("让它看一眼")}
         </button>
         <div
           className="flex items-center gap-1 rounded-full border border-[#e3ddd2] bg-white/70 p-1 text-[11px]"
           role="group"
-          aria-label="自动抓拍频率"
+          aria-label={t("自动抓拍频率")}
         >
-          <span className="px-2 text-[#8a867c]">自动</span>
+          <span className="px-2 text-[#8a867c]">{t("自动")}</span>
           {CADENCES.map((cadence, index) => (
             <button
               key={cadence.label}
@@ -902,18 +911,18 @@ function ScreenPanel({
                   : "text-[#6b6e76] hover:text-[#101114]"
               }`}
             >
-              {cadence.seconds === 0 ? "静默" : `${cadence.seconds}s`}
+              {cadence.seconds === 0 ? t("静默") : `${cadence.seconds}s`}
             </button>
           ))}
         </div>
         {budgetHit && (
           <span className="text-[11px] font-medium text-[#b45309]" aria-live="polite">
-            这个小时看屏额度用完了，先歇一会儿
+            {t("这个小时看屏额度用完了，先歇一会儿")}
           </span>
         )}
         {skippedSame && !capturing && (
           <span className="text-[11px] text-[#9a958a]" aria-live="polite">
-            画面没变，这次跳过
+            {t("画面没变，这次跳过")}
           </span>
         )}
         <button
@@ -927,14 +936,15 @@ function ScreenPanel({
               : "border-[#e3ddd2] bg-white text-[#4b4f57] hover:border-[#101114]"
           }`}
         >
-          {watchingPaused ? "继续看屏" : "暂停看屏"}
+          {watchingPaused ? t("继续看屏") : t("暂停看屏")}
         </button>
       </div>
       <p className="mt-3 text-[11px] leading-relaxed text-[#9a958a]">
-        截图只存在你自己的 Convex 部署里，24 小时后自动删除，也可以随时暂停或清空；
+        {t("截图只存在你自己的 Convex 部署里，24 小时后自动删除，也可以随时暂停或清空；")}
+        {" "}
         {desktop
-          ? "桌面版抓的是主屏，不会弹选择框。"
-          : "共享时浏览器顶部会显示提示。"}
+          ? t("桌面版抓的是主屏，不会弹选择框。")
+          : t("共享时浏览器顶部会显示提示。")}
       </p>
     </section>
   );
@@ -973,7 +983,7 @@ function TalkPanel({
       await ask({ sessionId, text: trimmed });
       setText("");
     } catch (error) {
-      onToast(`发送失败：${errorMessage(error)}`);
+      onToast(t("发送失败：{0}", errorMessage(error)));
     } finally {
       setSending(false);
     }
@@ -989,16 +999,16 @@ function TalkPanel({
         ...(userId ? { userId } : {}),
       });
       if (!transcript) {
-        onToast("没听清你说了什么，再说一次？");
+        onToast(t("没听清你说了什么，再说一次？"));
         return;
       }
       await ask({ sessionId, text: transcript, spoken: true });
     } catch (error) {
       const message = errorMessage(error);
       if (message.includes("ASSEMBLYAI_NOT_CONFIGURED")) {
-        onToast("语音输入还没配置 ASSEMBLYAI_API_KEY，先用下面的输入框打字。");
+        onToast(t("语音输入还没配置 ASSEMBLYAI_API_KEY，先用下面的输入框打字。"));
       } else {
-        onToast(`语音识别失败：${message}`);
+        onToast(t("语音识别失败：{0}", message));
       }
     } finally {
       setTranscribing(false);
@@ -1029,7 +1039,7 @@ function TalkPanel({
         chunksRef.current = [];
         recorderRef.current = null;
         if (blob.size < 800) {
-          onToast("说得太短啦，按住多说两句");
+          onToast(t("说得太短啦，按住多说两句"));
           return;
         }
         void handleClip(blob);
@@ -1038,7 +1048,7 @@ function TalkPanel({
       setRecording(true);
     } catch (error) {
       wantRecordingRef.current = false;
-      onToast(`麦克风打不开：${errorMessage(error)}`);
+      onToast(t("麦克风打不开：{0}", errorMessage(error)));
     }
   };
 
@@ -1062,9 +1072,9 @@ function TalkPanel({
     <section className="card p-5 sm:p-6">
       <div className="flex items-center justify-between">
         <h2 className="text-[15px] font-bold tracking-tight text-[#101114]">
-          按住说话 · 或打字
+          {t("按住说话 · 或打字")}
         </h2>
-        <span className="text-[11px] text-[#9a958a]">AssemblyAI 听写</span>
+        <span className="text-[11px] text-[#9a958a]">{t("AssemblyAI 听写")}</span>
       </div>
       <button
         type="button"
@@ -1092,16 +1102,16 @@ function TalkPanel({
         } disabled:opacity-40`}
       >
         {transcribing ? (
-          "正在听写…"
+          t("正在听写…")
         ) : recording ? (
           <span className="inline-flex items-center justify-center gap-2">
             <span className="anim-breathe inline-block h-2 w-2 rounded-full bg-white" aria-hidden="true" />
-            正在听你说…松开结束
+            {t("正在听你说…松开结束")}
           </span>
         ) : (
           <span className="inline-flex items-center justify-center gap-2">
             <MicIcon size={15} color="#101114" />
-            按住说话（松开发送）
+            {t("按住说话（松开发送）")}
           </span>
         )}
       </button>
@@ -1116,7 +1126,7 @@ function TalkPanel({
           value={text}
           onChange={(event) => setText(event.target.value)}
           disabled={!live || sending}
-          placeholder="或者直接打字和它聊…"
+          placeholder={t("或者直接打字和它聊…")}
           className="field min-w-0 flex-1"
         />
         <button
@@ -1124,11 +1134,11 @@ function TalkPanel({
           disabled={!live || sending || !text.trim()}
           className="btn-dark px-4 py-2 text-sm"
         >
-          发送
+          {t("发送")}
         </button>
       </form>
       <p className="mt-3 text-[11px] text-[#9a958a]">
-        松手后它会带着最近的屏幕截图和记忆回你一句，并用语音念出来。
+        {t("松手后它会带着最近的屏幕截图和记忆回你一句，并用语音念出来。")}
       </p>
     </section>
   );
@@ -1170,20 +1180,20 @@ function VoicePicker({
   };
 
   const styleLabel =
-    VOICE_STYLES.find((s) => s.id === prefs.style)?.label ?? "自然";
+    VOICE_STYLES.find((s) => s.id === prefs.style)?.label ?? t("自然");
   const chosenVoice = voices.find((v) => v.voiceURI === prefs.voiceURI);
   const aaiVoice =
     AAI_VOICES.find((v) => v.id === prefs.aaiVoice) ?? AAI_VOICES[0];
   const pillLabel =
     prefs.engine === "assemblyai"
       ? `${aaiVoice.label.split(" · ")[0]} · TTS`
-      : `${chosenVoice ? chosenVoice.name.replace(/ - .*$/, "") : "浏览器声音"}`;
+      : `${chosenVoice ? chosenVoice.name.replace(/ - .*$/, "") : t("浏览器声音")}`;
 
   const preview = async () => {
     if (previewing) return;
     setPreviewing(true);
     try {
-      await speakText("你好呀，是这样的声音，还可以吗？", persona, ttsSpeak);
+      await speakText(t("你好呀，是这样的声音，还可以吗？"), persona, ttsSpeak);
     } finally {
       setPreviewing(false);
     }
@@ -1202,12 +1212,12 @@ function VoicePicker({
       </button>
       {open && (
         <div className="anim-fade absolute right-0 top-[calc(100%+8px)] z-30 w-[min(20rem,calc(100vw-2.5rem))] rounded-2xl border border-[#e3ddd2] bg-white p-3.5 shadow-[0_24px_50px_-20px_rgba(16,17,20,.35)]">
-          <p className="text-[11px] font-semibold text-[#101114]">朗读引擎</p>
+          <p className="text-[11px] font-semibold text-[#101114]">{t("朗读引擎")}</p>
           <div className="mt-1.5 flex gap-1.5">
             {(
               [
                 { id: "assemblyai", label: "AssemblyAI TTS" },
-                { id: "browser", label: "浏览器语音" },
+                { id: "browser", label: t("浏览器语音") },
               ] as const
             ).map((engine) => (
               <button
@@ -1229,9 +1239,9 @@ function VoicePicker({
           {prefs.engine === "assemblyai" ? (
             <>
               <p className="mt-3 text-[11px] font-semibold text-[#101114]">
-                声音
+                {t("声音")}
                 <span className="ml-1 font-normal text-[#9a958a]">
-                  AssemblyAI 文本转语音
+                  {t("AssemblyAI 文本转语音")}
                 </span>
               </p>
               <select
@@ -1239,7 +1249,7 @@ function VoicePicker({
                 onChange={(event) =>
                   update({ ...prefs, aaiVoice: event.target.value })
                 }
-                aria-label="选择 AssemblyAI 声音"
+                aria-label={t("选择 AssemblyAI 声音")}
                 className="mt-1.5 w-full rounded-xl border border-[#ddd6ca] bg-white px-2.5 py-1.5 text-xs text-[#101114] focus:border-[#101114] focus:outline-none"
               >
                 {AAI_VOICES.map((voice) => (
@@ -1249,24 +1259,24 @@ function VoicePicker({
                 ))}
               </select>
               <p className="mt-1.5 text-[11px] leading-relaxed text-[#9a958a]">
-                更多声音可以在 AssemblyAI 控制台的 Text to Speech 库里找到；告诉我想要的，我加进列表。
+                {t("更多声音可以在 AssemblyAI 控制台的 Text to Speech 库里找到；告诉我想要的，我加进列表。")}
               </p>
             </>
           ) : (
             <>
               <p className="mt-3 text-[11px] font-semibold text-[#101114]">
-                声音
-                <span className="ml-1 font-normal text-[#9a958a]">由浏览器提供</span>
+                {t("声音")}
+                <span className="ml-1 font-normal text-[#9a958a]">{t("由浏览器提供")}</span>
               </p>
               <select
                 value={prefs.voiceURI}
                 onChange={(event) =>
                   update({ ...prefs, voiceURI: event.target.value })
                 }
-                aria-label="选择朗读声音"
+                aria-label={t("选择朗读声音")}
                 className="mt-1.5 w-full rounded-xl border border-[#ddd6ca] bg-white px-2.5 py-1.5 text-xs text-[#101114] focus:border-[#101114] focus:outline-none"
               >
-                <option value="">自动（优先中文声音）</option>
+                <option value="">{t("自动（优先中文声音）")}</option>
                 {voices.map((voice) => (
                   <option key={voice.voiceURI} value={voice.voiceURI}>
                     {voice.name} · {voice.lang}
@@ -1275,16 +1285,16 @@ function VoicePicker({
               </select>
               {voices.length === 0 && (
                 <p className="mt-1.5 text-[11px] text-[#9a958a]">
-                  这个浏览器还没报告可用声音，先点「试听一句」看看。
+                  {t("这个浏览器还没报告可用声音，先点「试听一句」看看。")}
                 </p>
               )}
             </>
           )}
 
           <p className="mt-3 text-[11px] font-semibold text-[#101114]">
-            风格
+            {t("风格")}
             <span className="ml-1 font-normal text-[#9a958a]">
-              {prefs.engine === "assemblyai" ? "调整播放速度" : "语速 / 音调"}
+              {prefs.engine === "assemblyai" ? t("调整播放速度") : t("语速 / 音调")}
             </span>
           </p>
           <div className="mt-1.5 flex flex-wrap gap-1.5">
@@ -1310,7 +1320,7 @@ function VoicePicker({
             onClick={() => void preview()}
             className="mt-3 w-full rounded-full border border-[#e3ddd2] bg-white px-3 py-1.5 text-xs font-medium text-[#101114] transition hover:border-[#101114] disabled:opacity-50"
           >
-            {previewing ? "正在合成…" : "试听一句"}
+            {previewing ? t("正在合成…") : t("试听一句")}
           </button>
         </div>
       )}
@@ -1365,12 +1375,12 @@ function RemarkShot({
           type="button"
           onClick={() => setZoom(true)}
           className="relative block cursor-zoom-in"
-          title="点开看大图"
-          aria-label="放大这张屏幕截图"
+          title={t("点开看大图")}
+          aria-label={t("放大这张屏幕截图")}
         >
           <img
             src={url}
-            alt="当时的屏幕"
+            alt={t("当时的屏幕")}
             className="block h-auto max-h-40 w-auto max-w-full rounded-xl border border-[#e3ddd2] transition hover:border-[#101114]"
           />
           {focus && <FocusRing focus={focus} className={zoom ? "" : "anim-breathe"} />}
@@ -1381,7 +1391,7 @@ function RemarkShot({
             onClick={() => desktop?.point?.(focus as FocusBox, text, ringColor)}
             className="rounded-full border border-rose-200 bg-white px-2.5 py-1 text-[11px] font-medium text-rose-600 transition hover:border-rose-400"
           >
-            在屏幕上指出来
+            {t("在屏幕上指出来")}
           </button>
         )}
       </span>
@@ -1390,14 +1400,14 @@ function RemarkShot({
           className="fixed inset-0 z-50 flex items-center justify-center bg-[#101114]/75 p-4"
           role="dialog"
           aria-modal="true"
-          aria-label="屏幕截图放大"
+          aria-label={t("屏幕截图放大")}
           onClick={() => setZoom(false)}
         >
           <div className="flex max-h-full max-w-full flex-col items-center gap-3">
             <div className="relative">
               <img
                 src={url}
-                alt="当时的屏幕（放大）"
+                alt={t("当时的屏幕（放大）")}
                 className="max-h-[82vh] max-w-[92vw] rounded-2xl border border-white/20 object-contain shadow-2xl"
               />
               {focus && <FocusRing focus={focus} className="border-[5px]" />}
@@ -1412,7 +1422,7 @@ function RemarkShot({
             type="button"
             onClick={() => setZoom(false)}
             className="absolute right-5 top-5 grid h-9 w-9 place-items-center rounded-full bg-white/90 text-[#101114]"
-            aria-label="关闭"
+            aria-label={t("关闭")}
           >
             <CloseIcon size={16} />
           </button>
@@ -1465,37 +1475,37 @@ function RemarkCard({
         className={`min-w-0 flex-1 rounded-3xl rounded-tl-lg border px-4 py-2.5 text-sm ${bubbleClass}`}
       >
         <div className="mb-1 flex flex-wrap items-center gap-1.5">
-          {remark.kind === "greeting" && <span className={chip}>开场</span>}
-          {remark.kind === "reply" && <span className={chip}>接话</span>}
+          {remark.kind === "greeting" && <span className={chip}>{t("开场")}</span>}
+          {remark.kind === "reply" && <span className={chip}>{t("接话")}</span>}
           {isError && (
             <span className="rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
-              出错了
+              {t("出错了")}
             </span>
           )}
           {isProactive && (
             <span className="inline-flex items-center gap-1 rounded-full border border-violet-300 bg-violet-100 px-2 py-0.5 text-[10px] font-semibold text-violet-700">
               <SparkleIcon size={10} />
-              主动搭话
+              {t("主动搭话")}
             </span>
           )}
           {isSummary && (
             <span className="rounded-full border border-emerald-300 bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
-              这场小结
+              {t("这场小结")}
             </span>
           )}
           {remark.intent === "ask" && (
             <span className="rounded-full border border-sky-300 bg-sky-100 px-2 py-0.5 text-[10px] font-semibold text-sky-800">
-              提问
+              {t("提问")}
             </span>
           )}
           {remark.intent === "hint" && (
             <span className="rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
-              提示
+              {t("提示")}
             </span>
           )}
           {remark.score !== undefined && !isError && (
             <span className="mono rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
-              打分 {remark.score}/10
+              {t("打分 {0}/10", remark.score)}
             </span>
           )}
           {remark.tags?.map((tag) => (
@@ -1621,7 +1631,7 @@ function Feed({
 
   useEffect(() => {
     if (!term.trim() || !searchResults) return;
-    if (searchResults.length === 0) onToast("没找到说到这个词的点评");
+    if (searchResults.length === 0) onToast(t("没找到说到这个词的点评"));
   }, [term, searchResults, onToast]);
 
   const snapshotUrls = new Map<string, string | null>();
@@ -1648,7 +1658,7 @@ function Feed({
       <div className="mb-3 flex flex-wrap items-center justify-between gap-x-2 gap-y-2">
         <div className="flex shrink-0 items-center gap-2">
           <h2 className="whitespace-nowrap text-[15px] font-bold tracking-tight text-[#101114]">
-            {live ? "实时聊天" : "聊天记录"}
+            {live ? t("实时聊天") : t("聊天记录")}
           </h2>
           {live && (
             <span className="anim-breathe h-2 w-2 shrink-0 rounded-full bg-emerald-500" />
@@ -1669,13 +1679,13 @@ function Feed({
                   : "border-[#101114]/20 bg-[#101114] text-white"
               }`}
             >
-              {muted ? "已静音" : "自动朗读"}
+              {muted ? t("已静音") : t("自动朗读")}
             </button>
           )}
           {live && <VoicePicker persona={session.persona} userId={session.userId} />}
           {totalScore.length > 0 && (
             <span className="hidden whitespace-nowrap text-[11px] text-[#9a958a] sm:inline">
-              {totalScore.length} 条点评
+              {t("{0} 条点评", totalScore.length)}
             </span>
           )}
         </div>
@@ -1684,7 +1694,7 @@ function Feed({
         <input
           value={term}
           onChange={(event) => setTerm(event.target.value)}
-          placeholder="搜索这场里说过的词…"
+          placeholder={t("搜索这场里说过的词…")}
           className="field mb-3"
         />
       )}
@@ -1698,10 +1708,10 @@ function Feed({
             </div>
             <p className="max-w-xs text-sm text-[#7c8088]">
               {term.trim()
-                ? "没有匹配的话。"
+                ? t("没有匹配的话。")
                 : live
-                  ? "说句话，或者把屏幕分享给它看 —— 它会开口的。"
-                  : "这一场没有留下什么话。"}
+                  ? t("说句话，或者把屏幕分享给它看 —— 它会开口的。")
+                  : t("这一场没有留下什么话。")}
             </p>
           </div>
         )}
@@ -1731,7 +1741,7 @@ function Feed({
             </Orb>
             <span className="inline-flex items-center gap-1.5 rounded-3xl rounded-tl-lg border border-[#e7e2d8] bg-white px-4 py-2.5 text-sm text-[#7c8088]">
               <span className="anim-breathe inline-block h-1.5 w-1.5 rounded-full bg-[#101114]" />
-              正在想怎么回你…
+              {t("正在想怎么回你…")}
             </span>
           </div>
         )}
@@ -1746,14 +1756,14 @@ function Feed({
                 try {
                   await regenerate({ sessionId: session._id });
                 } catch (error) {
-                  onToast(`重说失败：${errorMessage(error)}`);
+                  onToast(t("重说失败：{0}", errorMessage(error)));
                 } finally {
                   setRegenerating(false);
                 }
               }}
               className="rounded-full border border-[#e3ddd2] bg-white px-3 py-1 text-[11px] font-medium text-[#6b6e76] transition hover:border-[#101114] hover:text-[#101114] disabled:opacity-40"
             >
-              {regenerating ? "正在重说…" : "不满意？让它重说一遍"}
+              {regenerating ? t("正在重说…") : t("不满意？让它重说一遍")}
             </button>
           </div>
         )}
@@ -1762,8 +1772,8 @@ function Feed({
         <div className="mt-4 flex items-center gap-2 overflow-x-auto border-t border-[#ece7dd] pt-3">
           <span className="shrink-0 text-[11px] text-[#9a958a]">
             {latestActivity?.activity
-              ? `它看出你在：${latestActivity.activity} · 它看过的 ${snapshots.length} 张屏幕`
-              : `它看过的 ${snapshots.length} 张屏幕`}
+              ? t("它看出你在：{0} · 它看过的 {1} 张屏幕", latestActivity.activity, snapshots.length)
+              : t("它看过的 {0} 张屏幕", snapshots.length)}
           </span>
           {snapshots.map((snapshot) =>
             snapshot.url ? (
@@ -1776,7 +1786,7 @@ function Feed({
               >
                 <img
                   src={snapshot.url}
-                  alt="屏幕快照"
+                  alt={t("屏幕快照")}
                   className="h-12 w-20 rounded-lg border border-[#e3ddd2] object-cover transition hover:border-[#101114]"
                 />
               </a>
@@ -1812,7 +1822,7 @@ function MemoriesPanel({
   const [clearing, setClearing] = useState(false);
   const list = memories ?? [];
   const kindLabel = (kind: string) =>
-    kind === "event" ? "事件" : kind === "preference" ? "偏好" : "事实";
+    kind === "event" ? t("事件") : kind === "preference" ? t("偏好") : t("事实");
   const kindColor = (kind: string) =>
     kind === "event"
       ? "border-amber-200 bg-amber-50 text-amber-800"
@@ -1832,13 +1842,13 @@ function MemoriesPanel({
           </Orb>
           <div>
             <h2 className="flex items-center gap-2 text-[15px] font-bold tracking-tight text-[#101114]">
-              它记得的你
+              {t("它记得的你")}
               <span className="mono rounded-full border border-[#e3ddd2] bg-white px-2 py-0.5 text-[10px] font-semibold text-[#6b6e76]">
                 {list.length}
               </span>
             </h2>
             <p className="mt-0.5 text-xs text-[#7c8088]">
-              聊过的事会被记下来，可以随时删掉
+              {t("聊过的事会被记下来，可以随时删掉")}
             </p>
           </div>
         </div>
@@ -1871,8 +1881,8 @@ function MemoriesPanel({
               value={newMemory}
               onChange={(event) => setNewMemory(event.target.value)}
               maxLength={200}
-              aria-label="手动记一条"
-              placeholder="手动让它记住一件事（比如：我对花生过敏）"
+              aria-label={t("手动记一条")}
+              placeholder={t("手动让它记住一件事（比如：我对花生过敏）")}
               className="field min-w-0 flex-1 !rounded-xl !px-3 !py-1.5 !text-xs"
             />
             <button
@@ -1880,12 +1890,12 @@ function MemoriesPanel({
               disabled={addingMemory || !newMemory.trim()}
               className="shrink-0 rounded-full border border-[#e3ddd2] bg-white px-3 py-1.5 text-[11px] font-medium text-[#101114] transition hover:border-[#101114] disabled:opacity-40"
             >
-              {addingMemory ? "…" : "记一条"}
+              {addingMemory ? "…" : t("记一条")}
             </button>
           </form>
           {list.length === 0 && (
             <p className="rounded-2xl border border-dashed border-[#ddd6ca] px-3 py-4 text-center text-xs text-[#8a867c]">
-              还没有记忆。聊聊你自己，它会慢慢记住。
+              {t("还没有记忆。聊聊你自己，它会慢慢记住。")}
             </p>
           )}
           {list.map((memory) =>
@@ -1916,7 +1926,7 @@ function MemoriesPanel({
                   value={editDraft}
                   onChange={(event) => setEditDraft(event.target.value)}
                   maxLength={200}
-                  aria-label="修改这条记忆"
+                  aria-label={t("修改这条记忆")}
                   className="min-w-0 flex-1 rounded-lg border border-[#ddd6ca] bg-white px-2 py-1 text-xs text-[#101114] focus:border-[#101114] focus:outline-none"
                 />
                 <button
@@ -1924,14 +1934,14 @@ function MemoriesPanel({
                   disabled={savingEdit || !editDraft.trim()}
                   className="shrink-0 rounded-full bg-[#101114] px-2 py-0.5 text-[10px] font-medium text-white disabled:opacity-40"
                 >
-                  {savingEdit ? "…" : "保存"}
+                  {savingEdit ? "…" : t("保存")}
                 </button>
                 <button
                   type="button"
                   onClick={() => setEditingId(null)}
                   className="shrink-0 rounded-full border border-[#e3ddd2] bg-white px-2 py-0.5 text-[10px] font-medium text-[#6b6e76]"
                 >
-                  取消
+                  {t("取消")}
                 </button>
               </form>
             ) : (
@@ -1954,16 +1964,16 @@ function MemoriesPanel({
                     setEditingId(memory._id);
                   }}
                   className="shrink-0 rounded-full px-1.5 text-[10px] text-[#8a867c] transition hover:text-[#101114]"
-                  title="改一下这条"
-                  aria-label="改一下这条记忆"
+                  title={t("改一下这条")}
+                  aria-label={t("改一下这条记忆")}
                 >
-                  改
+                  {t("改")}
                 </button>
                 <button
                   onClick={() => void deleteMemory({ memoryId: memory._id })}
                   className="shrink-0 text-[#b3ac9e] transition hover:text-rose-600"
-                  title="忘掉这条"
-                  aria-label="忘掉这条记忆"
+                  title={t("忘掉这条")}
+                  aria-label={t("忘掉这条记忆")}
                 >
                   <CloseIcon size={13} />
                 </button>
@@ -1972,7 +1982,7 @@ function MemoriesPanel({
           )}
           <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[#ece7dd] pt-3">
             <span className="text-[10px] leading-relaxed text-[#9a958a]">
-              截图 24 小时后自动删除；也可以一键清空所有对话、截图、记忆和话题
+              {t("截图 24 小时后自动删除；也可以一键清空所有对话、截图、记忆和话题")}
             </span>
             {confirmingClear ? (
               <span className="flex shrink-0 items-center gap-1.5">
@@ -1991,14 +2001,14 @@ function MemoriesPanel({
                   }}
                   className="shrink-0 rounded-full bg-rose-600 px-2.5 py-1 text-[11px] font-medium text-white transition hover:bg-rose-700 disabled:opacity-50"
                 >
-                  {clearing ? "正在清空…" : "确定清空"}
+                  {clearing ? t("正在清空…") : t("确定清空")}
                 </button>
                 <button
                   type="button"
                   onClick={() => setConfirmingClear(false)}
                   className="rounded-full border border-[#e3ddd2] bg-white px-2.5 py-1 text-[11px] font-medium text-[#6b6e76]"
                 >
-                  取消
+                  {t("取消")}
                 </button>
               </span>
             ) : (
@@ -2007,7 +2017,7 @@ function MemoriesPanel({
                 onClick={() => setConfirmingClear(true)}
                 className="shrink-0 rounded-full border border-rose-200 bg-white px-2.5 py-1 text-[11px] font-medium text-rose-600 transition hover:border-rose-400"
               >
-                清空我的全部数据
+                {t("清空我的全部数据")}
               </button>
             )}
           </div>
@@ -2062,7 +2072,7 @@ function VoiceChatPanel({
     if (status !== "idle") return;
     ensureNotifyPermission();
     if (!navigator.mediaDevices?.getUserMedia) {
-      onToast("这个浏览器拿不到麦克风，换 Chrome / Edge 试试");
+      onToast(t("这个浏览器拿不到麦克风，换 Chrome / Edge 试试"));
       return;
     }
     setStatus("connecting");
@@ -2181,14 +2191,14 @@ function VoiceChatPanel({
                 sentTurns.add(order);
                 if (isSelfEcho(msg.transcript)) {
                   // The mic picked up the agent's own voice: don't reply to it.
-                  setCaption("（听到的是我自己的声音，已忽略）");
+                  setCaption(t("（听到的是我自己的声音，已忽略）"));
                 } else {
                   setHeardCount((count) => count + 1);
                   void ask({
                     sessionId,
                     text: msg.transcript.trim(),
                     spoken: true,
-                  }).catch((error) => onToast(`发送失败：${errorMessage(error)}`));
+                  }).catch((error) => onToast(t("发送失败：{0}", errorMessage(error))));
                 }
               }
             }
@@ -2201,7 +2211,7 @@ function VoiceChatPanel({
         }
       };
       ws.onerror = () => {
-        onToast("语音连接出错了，检查一下麦克风和网络再试");
+        onToast(t("语音连接出错了，检查一下麦克风和网络再试"));
       };
       ws.onclose = () => {
         teardown();
@@ -2211,8 +2221,8 @@ function VoiceChatPanel({
       const message = errorMessage(error);
       onToast(
         message.includes("ASSEMBLYAI_NOT_CONFIGURED")
-          ? "语音对话还没配置 ASSEMBLYAI_API_KEY"
-          : `开启语音对话失败：${message}`,
+          ? t("语音对话还没配置 ASSEMBLYAI_API_KEY")
+          : t("开启语音对话失败：{0}", message),
       );
       setStatus("idle");
     }
@@ -2243,10 +2253,10 @@ function VoiceChatPanel({
 
   const statusText =
     status === "listening"
-      ? "正在听"
+      ? t("正在听")
       : status === "connecting"
-        ? "连接中"
-        : "未开启";
+        ? t("连接中")
+        : t("未开启");
   const listening = status === "listening";
 
   return (
@@ -2270,7 +2280,7 @@ function VoiceChatPanel({
         </div>
         <div>
           <div className="flex items-center justify-center gap-2">
-            <h2 className="display text-2xl sm:text-[28px]">语音对话</h2>
+            <h2 className="display text-2xl sm:text-[28px]">{t("语音对话")}</h2>
             <span
               className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
                 listening
@@ -2290,13 +2300,13 @@ function VoiceChatPanel({
             {caption
               ? `“${caption}”`
               : listening
-                ? "在听，说点什么吧…"
+                ? t("在听，说点什么吧…")
                 : status === "connecting"
-                  ? "正在连上耳朵…"
-                  : "点下面的按钮，直接开口和它说话。"}
+                  ? t("正在连上耳朵…")
+                  : t("点下面的按钮，直接开口和它说话。")}
           </p>
           <p className="mt-1 text-[11px] text-[#9a958a]">
-            已听到 {heardCount} 句 · 实时识别 AssemblyAI · 你一开口就会打断它 · 外放建议戴耳机
+            {t("已听到 {0} 句 · 实时识别 AssemblyAI · 你一开口就会打断它 · 外放建议戴耳机", heardCount)}
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -2307,13 +2317,13 @@ function VoiceChatPanel({
               className="btn-dark px-7 py-3 text-sm"
             >
               <MicIcon size={16} color="#ffffff" />
-              开始语音对话
+              {t("开始语音对话")}
             </button>
           ) : (
             <>
               <Equalizer live={listening} />
               <button onClick={stop} className="btn-red px-6 py-3 text-sm">
-                {status === "connecting" ? "取消" : "结束语音"}
+                {status === "connecting" ? t("取消") : t("结束语音")}
               </button>
             </>
           )}
@@ -2352,16 +2362,16 @@ function SessionView({
     return (
       <div className="flex min-h-[50vh] items-center justify-center gap-3 text-sm text-[#7c8088]">
         <span className="anim-breathe h-2 w-2 rounded-full bg-[#101114]" />
-        加载中…
+        {t("加载中…")}
       </div>
     );
   }
   if (session === null) {
     return (
       <div className="p-10 text-center text-sm text-[#5b5e66]">
-        <p>找不到这场会话。</p>
+        <p>{t("找不到这场会话。")}</p>
         <button onClick={onBack} className="mt-3 underline">
-          回到首页
+          {t("回到首页")}
         </button>
       </div>
     );
@@ -2372,7 +2382,7 @@ function SessionView({
     <div className="mx-auto flex w-full max-w-7xl flex-col gap-5 px-4 pb-24 pt-6 sm:px-6">
       <div className="anim-rise flex flex-wrap items-center gap-x-3 gap-y-2">
         <button onClick={onBack} className="btn-line px-3.5 py-1.5 text-xs">
-          ← 返回
+          {t("← 返回")}
         </button>
         {editingTitle ? (
           <form
@@ -2387,7 +2397,7 @@ function SessionView({
                 await renameSession({ sessionId, title: next });
                 setEditingTitle(false);
               } catch (error) {
-                onToast(`改标题失败：${errorMessage(error)}`);
+                onToast(t("改标题失败：{0}", errorMessage(error)));
               } finally {
                 setSavingTitle(false);
               }
@@ -2398,7 +2408,7 @@ function SessionView({
               value={titleDraft}
               onChange={(event) => setTitleDraft(event.target.value)}
               maxLength={40}
-              aria-label="对话标题"
+              aria-label={t("对话标题")}
               className="w-56 rounded-xl border border-[#101114] bg-white px-2.5 py-1 text-lg font-bold text-[#101114] focus:outline-none"
             />
             <button
@@ -2406,14 +2416,14 @@ function SessionView({
               disabled={savingTitle || !titleDraft.trim()}
               className="rounded-full bg-[#101114] px-3 py-1 text-[11px] font-medium text-white disabled:opacity-40"
             >
-              {savingTitle ? "…" : "保存"}
+              {savingTitle ? "…" : t("保存")}
             </button>
             <button
               type="button"
               onClick={() => setEditingTitle(false)}
               className="rounded-full border border-[#e3ddd2] bg-white px-3 py-1 text-[11px] font-medium text-[#6b6e76]"
             >
-              取消
+              {t("取消")}
             </button>
           </form>
         ) : (
@@ -2424,7 +2434,7 @@ function SessionView({
                 setTitleDraft(session.title);
                 setEditingTitle(true);
               }}
-              title="点一下改标题"
+              title={t("点一下改标题")}
               className="rounded-xl text-left transition hover:bg-white/70"
             >
               {session.title}
@@ -2434,12 +2444,12 @@ function SessionView({
         {live ? (
           <label className="inline-flex items-center gap-1.5 text-xs text-[#5b5e66]">
             <Orb size={18} pal={PERSONA_PAL[session.persona]} />
-            <span className="sr-only">切换人格</span>
+            <span className="sr-only">{t("切换人格")}</span>
             <select
               value={session.persona}
               disabled={switchingPersona}
-              aria-label="切换人格"
-              title="换个人格陪你聊"
+              aria-label={t("切换人格")}
+              title={t("换个人格陪你聊")}
               onChange={async (event) => {
                 setSwitchingPersona(true);
                 try {
@@ -2448,7 +2458,7 @@ function SessionView({
                     persona: event.target.value as PersonaId,
                   });
                 } catch (error) {
-                  onToast(`切换人格失败：${errorMessage(error)}`);
+                  onToast(t("切换人格失败：{0}", errorMessage(error)));
                 } finally {
                   setSwitchingPersona(false);
                 }
@@ -2478,7 +2488,7 @@ function SessionView({
           {live && (
             <span className="anim-breathe h-1.5 w-1.5 rounded-full bg-emerald-500" />
           )}
-          {live ? "直播中" : "已结束"}
+          {live ? t("直播中") : t("已结束")}
         </span>
         <Elapsed since={session.startedAt} until={session.endedAt} />
         <div className="ml-auto flex flex-wrap items-center gap-2">
@@ -2490,7 +2500,7 @@ function SessionView({
                 try {
                   await suggestNow({ sessionId });
                 } catch (error) {
-                  onToast(`找话题失败：${errorMessage(error)}`);
+                  onToast(t("找话题失败：{0}", errorMessage(error)));
                 } finally {
                   setSuggesting(false);
                 }
@@ -2498,11 +2508,11 @@ function SessionView({
               className="btn-tint px-4 py-2 text-xs"
             >
               {suggesting ? (
-                "正在想话题…"
+                t("正在想话题…")
               ) : (
                 <span className="inline-flex items-center gap-1.5">
                   <SparkleIcon size={12} />
-                  让它找个话题
+                  {t("让它找个话题")}
                 </span>
               )}
             </button>
@@ -2515,20 +2525,20 @@ function SessionView({
                 try {
                   await endSession({ sessionId });
                 } catch (error) {
-                  onToast(`结束失败：${errorMessage(error)}`);
+                  onToast(t("结束失败：{0}", errorMessage(error)));
                   setEnding(false);
                 }
               }}
               className="btn-line px-4 py-2 text-xs"
             >
-              {ending ? "正在收尾…" : "结束这场 · 出小结"}
+              {ending ? t("正在收尾…") : t("结束这场 · 出小结")}
             </button>
           )}
         </div>
       </div>
       {!live && (
         <p className="card-quiet px-4 py-3 text-xs text-[#5b5e66]">
-          这场已经结束了。下面是它看过的屏幕和留下的小结；想接着聊就回首页开一场新的。
+          {t("这场已经结束了。下面是它看过的屏幕和留下的小结；想接着聊就回首页开一场新的。")}
         </p>
       )}
       <VoiceChatPanel
@@ -2576,40 +2586,40 @@ const DEMO_BEATS: DemoBeat[] = [
   {
     who: "agent",
     kind: "remark",
-    activity: "在玩《英雄联盟》",
+    activity: t("在玩《英雄联盟》"),
     intent: "ask",
-    text: "12 杀 3 死了，这波发育挺肥啊——刚才你为啥先交闪现去追他？",
+    text: t("12 杀 3 死了，这波发育挺肥啊——刚才你为啥先交闪现去追他？"),
   },
-  { who: "user", text: "怕他跑了哈哈，结果被反杀" },
+  { who: "user", text: t("怕他跑了哈哈，结果被反杀") },
   {
     who: "agent",
     kind: "remark",
     intent: "hint",
-    text: "下次留个位移再追，他敢回头你就赚了。",
+    text: t("下次留个位移再追，他敢回头你就赚了。"),
   },
   {
     who: "agent",
     kind: "proactive",
-    text: "对了，你上次说下周要考科三——练得怎么样了？",
+    text: t("对了，你上次说下周要考科三——练得怎么样了？"),
   },
-  { who: "user", text: "有点紧张，周三就考了" },
+  { who: "user", text: t("有点紧张，周三就考了") },
   {
     who: "agent",
     kind: "reply",
-    tags: ["联网"],
-    text: "紧张正常。我刚帮你查了，周三上午考场人不算多，早点去。要不要我把灯光模拟的要点念给你听？",
+    tags: [t("联网")],
+    text: t("紧张正常。我刚帮你查了，周三上午考场人不算多，早点去。要不要我把灯光模拟的要点念给你听？"),
   },
 ];
 
 const DEMO_MEMORIES = [
   {
-    kind: "偏好",
-    text: "喜欢玩《英雄联盟》",
+    kind: t("偏好"),
+    text: t("喜欢玩《英雄联盟》"),
     color: "border-violet-200 bg-violet-50 text-violet-700",
   },
   {
-    kind: "事件",
-    text: "下周三考驾照科目三",
+    kind: t("事件"),
+    text: t("下周三考驾照科目三"),
     color: "border-amber-200 bg-amber-50 text-amber-800",
   },
 ];
@@ -2663,13 +2673,13 @@ function DemoShowcase({
     <section
       ref={ref}
       className={`w-full text-left ${className}`}
-      aria-label="演示：它平时怎么陪你"
+      aria-label={t("演示：它平时怎么陪你")}
     >
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="eyebrow">Demo · 一个周五晚上的片段</p>
+          <p className="eyebrow">{t("Demo · 一个周五晚上的片段")}</p>
           <h2 className="display mt-2 text-xl sm:text-2xl">
-            它平时大概是这样陪你的
+            {t("它平时大概是这样陪你的")}
           </h2>
         </div>
         <button
@@ -2677,7 +2687,7 @@ function DemoShowcase({
           onClick={() => setPlay((n) => n + 1)}
           className="btn-line shrink-0 px-3.5 py-1.5 text-xs"
         >
-          再看一遍
+          {t("再看一遍")}
         </button>
       </div>
       <div className="card mt-4 p-5 sm:p-6">
@@ -2725,29 +2735,29 @@ function DemoShowcase({
                   <div className="mb-1 flex flex-wrap items-center gap-1.5">
                     {beat.activity && (
                       <span className="rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] font-medium text-sky-700">
-                        它看出你在：{beat.activity}
+                        {t("它看出你在：{0}", beat.activity)}
                       </span>
                     )}
                     {isProactive && (
                       <span className="inline-flex items-center gap-1 rounded-full border border-violet-300 bg-violet-100 px-2 py-0.5 text-[10px] font-semibold text-violet-700">
                         <SparkleIcon size={10} />
-                        主动搭话
+                        {t("主动搭话")}
                       </span>
                     )}
-                    {beat.kind === "reply" && <span className={chip}>接话</span>}
+                    {beat.kind === "reply" && <span className={chip}>{t("接话")}</span>}
                     {beat.intent === "ask" && (
                       <span className="rounded-full border border-sky-300 bg-sky-100 px-2 py-0.5 text-[10px] font-semibold text-sky-800">
-                        提问
+                        {t("提问")}
                       </span>
                     )}
                     {beat.intent === "hint" && (
                       <span className="rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
-                        提示
+                        {t("提示")}
                       </span>
                     )}
                     {beat.score && (
                       <span className="mono rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
-                        打分 {beat.score}
+                        {t("打分 {0}", beat.score)}
                       </span>
                     )}
                     {beat.tags?.map((tag) => (
@@ -2770,7 +2780,7 @@ function DemoShowcase({
         <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-[#ece7dd] pt-4">
           <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#8a867c]">
             <MemoryIcon size={13} />
-            它记得的你
+            {t("它记得的你")}
           </span>
           {DEMO_MEMORIES.map((memory) => (
             <span
@@ -2782,12 +2792,12 @@ function DemoShowcase({
             </span>
           ))}
           <span className="ml-auto text-[11px] text-[#9a958a]">
-            这些事都是聊天时自己记下的，也能让它忘掉
+            {t("这些事都是聊天时自己记下的，也能让它忘掉")}
           </span>
         </div>
       </div>
       <p className="mt-3 text-[11px] leading-relaxed text-[#9a958a]">
-        看屏搭话、好奇发问、主动聊起你的事、联网查资料、记住你——都是它自己决定的；它说的话会用语音念出来，你也可以按住直接跟它说。
+        {t("看屏搭话、好奇发问、主动聊起你的事、联网查资料、记住你——都是它自己决定的；它说的话会用语音念出来，你也可以按住直接跟它说。")}
       </p>
     </section>
   );
@@ -2814,9 +2824,9 @@ function Landing({
     try {
       await deleteSession({ sessionId });
       setConfirmDeleteId(null);
-      onToast("这场对话已删除：消息、截图和记录都清掉了");
+      onToast(t("这场对话已删除：消息、截图和记录都清掉了"));
     } catch (error) {
-      onToast(`删除失败：${errorMessage(error)}`);
+      onToast(t("删除失败：{0}", errorMessage(error)));
     } finally {
       setDeletingId(null);
     }
@@ -2872,7 +2882,7 @@ function Landing({
       });
       onCreated(sessionId, { voice });
     } catch (error) {
-      onToast(`进入聊天失败：${errorMessage(error)}`);
+      onToast(t("进入聊天失败：{0}", errorMessage(error)));
     } finally {
       setStarting(false);
     }
@@ -2880,7 +2890,7 @@ function Landing({
 
   const hour = new Date().getHours();
   const greeting =
-    hour < 6 ? "凌晨好" : hour < 12 ? "上午好" : hour < 14 ? "中午好" : hour < 18 ? "下午好" : "晚上好";
+    hour < 6 ? t("凌晨好") : hour < 12 ? t("上午好") : hour < 14 ? t("中午好") : hour < 18 ? t("下午好") : t("晚上好");
   const selected = PERSONA_BY_ID[persona];
   const narrow = useIsNarrow();
   const orbSize = (id: PersonaId) => {
@@ -2898,14 +2908,14 @@ function Landing({
           {greeting}，{user.nickname}。
         </h1>
         <p className="lede mx-auto mt-4 max-w-xl text-[15px] sm:text-base">
-          挑一个今天想陪你的人格。可以对着它说话，也可以打字；让它看一眼你的屏幕，它会记住你聊过的事，隔一会儿还会主动回来搭话。
+          {t("挑一个今天想陪你的人格。可以对着它说话，也可以打字；让它看一眼你的屏幕，它会记住你聊过的事，隔一会儿还会主动回来搭话。")}
         </p>
       </section>
 
       {latest && liveSession && (
         <section
           className="anim-rise card mx-auto mt-8 flex max-w-2xl flex-wrap items-center gap-3 px-4 py-3 text-left sm:px-5"
-          aria-label="它刚说的话"
+          aria-label={t("它刚说的话")}
           style={{ animationDelay: "40ms" }}
         >
           <Orb size={30} pal={PERSONA_PAL[liveSession.persona]}>
@@ -2913,7 +2923,7 @@ function Landing({
           </Orb>
           <span className="min-w-0 flex-1">
             <span className="block text-[11px] text-[#8a867c]">
-              {latest.kind === "proactive" ? "它刚主动来找你：" : "它刚才说："}
+              {latest.kind === "proactive" ? t("它刚主动来找你：") : t("它刚才说：")}
             </span>
             <span className="mt-0.5 block break-words text-sm leading-relaxed text-[#101114]">
               {latest.text}
@@ -2924,7 +2934,7 @@ function Landing({
             onClick={() => onCreated(liveSession._id)}
             className="btn-dark shrink-0 px-4 py-2 text-xs"
           >
-            回它一句 →
+            {t("回它一句 →")}
           </button>
         </section>
       )}
@@ -2932,16 +2942,16 @@ function Landing({
       {showOnboarding && (
         <section
           className="anim-rise card mx-auto mt-8 max-w-2xl p-4 text-left sm:p-5"
-          aria-label="新手引导"
+          aria-label={t("新手引导")}
           style={{ animationDelay: "60ms" }}
         >
           <div className="flex items-start justify-between gap-3">
             <div>
-              <p className="text-sm font-bold text-[#101114]">三步开始</p>
+              <p className="text-sm font-bold text-[#101114]">{t("三步开始")}</p>
               <ol className="mt-2 flex flex-col gap-1.5 text-[13px] leading-relaxed text-[#4b4f57]">
-                <li>① 挑一个下面的人格，点「开始聊天 →」</li>
-                <li>② 在聊天页点「开始语音对话」，或者按住说话、直接打字</li>
-                <li>③ 点「选择屏幕」让它看一眼你在干什么（截图 24 小时后自动删除）</li>
+                <li>{t("① 挑一个下面的人格，点「开始聊天 →」")}</li>
+                <li>{t("② 在聊天页点「开始语音对话」，或者按住说话、直接打字")}</li>
+                <li>{t("③ 点「选择屏幕」让它看一眼你在干什么（截图 24 小时后自动删除）")}</li>
               </ol>
             </div>
             <button
@@ -2949,7 +2959,7 @@ function Landing({
               onClick={dismissOnboarding}
               className="btn-line shrink-0 px-3 py-1.5 text-xs"
             >
-              知道了
+              {t("知道了")}
             </button>
           </div>
         </section>
@@ -2957,7 +2967,7 @@ function Landing({
 
       <section
         className="anim-rise mt-12 flex flex-col items-center"
-        aria-label="选择人格"
+        aria-label={t("选择人格")}
         style={{ animationDelay: "80ms" }}
       >
         <div className={`orb-grid ${narrow ? "gap-2.5" : "gap-5 sm:gap-8"}`}>
@@ -3016,8 +3026,8 @@ function Landing({
         <input
           value={title}
           onChange={(event) => setTitle(event.target.value)}
-          placeholder="给这场对话起个名字（可选，比如“周末夜聊”）"
-          aria-label="对话名字"
+          placeholder={t("给这场对话起个名字（可选，比如“周末夜聊”）")}
+          aria-label={t("对话名字")}
           className="field flex-1"
         />
         <button
@@ -3026,14 +3036,14 @@ function Landing({
           className="btn-dark inline-flex items-center justify-center gap-2 px-6 py-3 text-sm"
         >
           <MicIcon size={16} color="#ffffff" />
-          {starting ? "正在进入…" : "语音开聊"}
+          {starting ? t("正在进入…") : t("语音开聊")}
         </button>
         <button
           onClick={() => void start(false)}
           disabled={starting}
           className="btn-line px-6 py-3 text-sm"
         >
-          打字聊天 →
+          {t("打字聊天 →")}
         </button>
       </section>
       <ul
@@ -3056,15 +3066,15 @@ function Landing({
 
       <section className="anim-rise mt-16" style={{ animationDelay: "280ms" }}>
         <div className="flex items-end justify-between">
-          <h2 className="display text-xl sm:text-2xl">最近的对话</h2>
+          <h2 className="display text-xl sm:text-2xl">{t("最近的对话")}</h2>
           <span className="text-xs text-[#9a958a]">
-            {(sessions ?? []).length} 场
+            {t("{0} 场", (sessions ?? []).length)}
           </span>
         </div>
         <div className="mt-4 flex flex-col gap-2.5">
           {(sessions ?? []).length === 0 && (
             <div className="card-quiet px-5 py-6 text-sm text-[#7c8088]">
-              还没有对话，挑好人格点「开始聊天」就行。
+              {t("还没有对话，挑好人格点「开始聊天」就行。")}
             </div>
           )}
           {(sessions ?? []).map((session) => {
@@ -3086,7 +3096,7 @@ function Landing({
                       {session.title}
                     </span>
                     <span className="block text-[11px] text-[#8a867c]">
-                      {new Date(session.startedAt).toLocaleString()} · {meta.label}
+                      {new Date(session.startedAt).toLocaleString(langTag())} · {meta.label}
                     </span>
                   </span>
                 </button>
@@ -3097,7 +3107,7 @@ function Landing({
                       : "bg-[#f1ede5] text-[#8a867c]"
                   }`}
                 >
-                  {session.status === "live" ? "进行中" : "已结束"}
+                  {session.status === "live" ? t("进行中") : t("已结束")}
                 </span>
                 {confirming ? (
                   <span className="flex shrink-0 items-center gap-1.5">
@@ -3107,25 +3117,25 @@ function Landing({
                       onClick={() => void removeSession(session._id)}
                       className="rounded-full bg-rose-600 px-2.5 py-1 text-[11px] font-medium text-white transition hover:bg-rose-700 disabled:opacity-50"
                     >
-                      {deletingId === session._id ? "…" : "确认删"}
+                      {deletingId === session._id ? "…" : t("确认删")}
                     </button>
                     <button
                       type="button"
                       onClick={() => setConfirmDeleteId(null)}
                       className="rounded-full border border-[#e3ddd2] bg-white px-2.5 py-1 text-[11px] font-medium text-[#6b6e76]"
                     >
-                      取消
+                      {t("取消")}
                     </button>
                   </span>
                 ) : (
                   <button
                     type="button"
                     onClick={() => setConfirmDeleteId(session._id)}
-                    title="删掉这场对话（消息、截图、记录都会清掉）"
-                    aria-label="删掉这场对话"
+                    title={t("删掉这场对话（消息、截图、记录都会清掉）")}
+                    aria-label={t("删掉这场对话")}
                     className="shrink-0 rounded-full px-1.5 text-[11px] text-[#b3ac9e] transition hover:text-rose-600"
                   >
-                    删
+                    {t("删")}
                   </button>
                 )}
                 <span className="text-[#b3ac9e]" aria-hidden="true">
@@ -3145,14 +3155,14 @@ function Landing({
 /* ---------- personal center: account + usage ---------- */
 
 const USAGE_KIND_LABELS: Record<string, string> = {
-  chat: "聊天回复",
-  look: "看屏幕",
-  proactive: "主动搭话",
-  greet: "开场白",
-  summary: "收尾小结",
-  tts: "语音朗读",
-  stt: "语音识别",
-  search: "联网搜索",
+  chat: t("聊天回复"),
+  look: t("看屏幕"),
+  proactive: t("主动搭话"),
+  greet: t("开场白"),
+  summary: t("收尾小结"),
+  tts: t("语音朗读"),
+  stt: t("语音识别"),
+  search: t("联网搜索"),
 };
 
 function formatUsd(value: number): string {
@@ -3161,7 +3171,7 @@ function formatUsd(value: number): string {
 }
 
 function formatCount(value: number): string {
-  return Math.round(value).toLocaleString("zh-CN");
+  return Math.round(value).toLocaleString(langTag());
 }
 
 function ProfileView({
@@ -3178,7 +3188,7 @@ function ProfileView({
   void onToast;
   const usage = useQuery(api.usage.summary, { userId: user._id });
   const tzLabel = (() => {
-    if (typeof user.tzOffsetMinutes !== "number") return "时区未记录";
+    if (typeof user.tzOffsetMinutes !== "number") return t("时区未记录");
     const hours = -user.tzOffsetMinutes / 60;
     const sign = hours >= 0 ? "+" : "";
     return `UTC${sign}${Number.isInteger(hours) ? hours : hours.toFixed(1)}`;
@@ -3190,31 +3200,31 @@ function ProfileView({
   return (
     <div className="mx-auto w-full max-w-4xl px-4 pb-28 pt-8 sm:px-6 sm:pt-12">
       <button type="button" onClick={onBack} className="btn-line px-3.5 py-1.5 text-xs">
-        ← 返回
+        {t("← 返回")}
       </button>
       <header className="anim-rise mt-6 text-center">
-        <p className="eyebrow">个人中心</p>
+        <p className="eyebrow">{t("个人中心")}</p>
         <h1 className="display mt-3 text-[2rem] sm:text-4xl">{user.nickname}</h1>
         <p className="lede mx-auto mt-3 max-w-xl text-sm">
           {user.workosId
-            ? "已通过 WorkOS 登录，数据跟着账号走。"
-            : "设备模式：这台设备上的昵称登录。"}
-          {" "}加入于 {new Date(user.createdAt).toLocaleDateString("zh-CN")} · {tzLabel}
+            ? t("已通过 WorkOS 登录，数据跟着账号走。")
+            : t("设备模式：这台设备上的昵称登录。")}
+          {" "}{t("加入于 {0} · {1}", new Date(user.createdAt).toLocaleDateString(langTag()), tzLabel)}
         </p>
       </header>
 
       {usage === undefined ? (
-        <p className="mt-10 text-center text-sm text-[#8a867c]">在读了…</p>
+        <p className="mt-10 text-center text-sm text-[#8a867c]">{t("在读了…")}</p>
       ) : usage === null ? (
-        <p className="mt-10 text-center text-sm text-[#8a867c]">暂时读不到用量。</p>
+        <p className="mt-10 text-center text-sm text-[#8a867c]">{t("暂时读不到用量。")}</p>
       ) : (
         <>
-          <section className="mt-8 grid gap-3 sm:grid-cols-3" aria-label="用量窗口">
+          <section className="mt-8 grid gap-3 sm:grid-cols-3" aria-label={t("用量窗口")}>
             {(
               [
-                { label: "最近 1 小时", totals: usage.hour },
-                { label: "今天", totals: usage.today },
-                { label: "近 7 天", totals: usage.week },
+                { label: t("最近 1 小时"), totals: usage.hour },
+                { label: t("今天"), totals: usage.today },
+                { label: t("近 7 天"), totals: usage.week },
               ] as const
             ).map(({ label, totals }) => (
               <div key={label} className="card p-4 sm:p-5">
@@ -3222,17 +3232,17 @@ function ProfileView({
                 <p className="mt-1 font-mono text-2xl font-bold text-[#101114]">
                   {formatUsd(totals.estCostUsd)}
                 </p>
-                <p className="mt-0.5 text-[11px] text-[#7c8088]">模型费用（估算）</p>
+                <p className="mt-0.5 text-[11px] text-[#7c8088]">{t("模型费用（估算）")}</p>
                 <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] text-[#5b5e66]">
-                  <dt>模型调用</dt>
+                  <dt>{t("模型调用")}</dt>
                   <dd className="text-right font-medium text-[#101114]">
-                    {formatCount(totals.llmCalls)} 次
+                    {t("{0} 次", formatCount(totals.llmCalls))}
                   </dd>
-                  <dt>输入 tokens</dt>
+                  <dt>{t("输入 tokens")}</dt>
                   <dd className="text-right font-medium text-[#101114]">
                     {formatCount(totals.inputTokens)}
                   </dd>
-                  <dt>输出 tokens</dt>
+                  <dt>{t("输出 tokens")}</dt>
                   <dd className="text-right font-medium text-[#101114]">
                     {formatCount(totals.outputTokens)}
                   </dd>
@@ -3241,11 +3251,11 @@ function ProfileView({
             ))}
           </section>
 
-          <section className="card mt-4 p-4 sm:p-5" aria-label="看屏额度">
+          <section className="card mt-4 p-4 sm:p-5" aria-label={t("看屏额度")}>
             <div className="flex items-center justify-between gap-3">
-              <p className="text-sm font-bold text-[#101114]">看屏额度</p>
+              <p className="text-sm font-bold text-[#101114]">{t("看屏额度")}</p>
               <p className="text-[11px] text-[#7c8088]">
-                最近 1 小时 {usage.looksLastHour} / {usage.lookBudget} 次
+                {t("最近 1 小时 {0} / {1} 次", usage.looksLastHour, usage.lookBudget)}
               </p>
             </div>
             <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[#efeae1]">
@@ -3255,27 +3265,27 @@ function ProfileView({
               />
             </div>
             <p className="mt-2 text-[11px] text-[#9a958a]">
-              一小时里看屏幕的次数到上限后，自动抓拍会歇 5 分钟再继续。
+              {t("一小时里看屏幕的次数到上限后，自动抓拍会歇 5 分钟再继续。")}
             </p>
           </section>
 
-          <section className="card mt-4 p-4 sm:p-5" aria-label="按类型统计">
-            <p className="text-sm font-bold text-[#101114]">近 7 天 · 按类型</p>
+          <section className="card mt-4 p-4 sm:p-5" aria-label={t("按类型统计")}>
+            <p className="text-sm font-bold text-[#101114]">{t("近 7 天 · 按类型")}</p>
             {usage.byKind.length === 0 ? (
               <p className="mt-2 text-[12px] text-[#8a867c]">
-                还没有用量记录：聊一句、让它看一眼屏幕，这里就会有数。
+                {t("还没有用量记录：聊一句、让它看一眼屏幕，这里就会有数。")}
               </p>
             ) : (
               <div className="mt-3 overflow-x-auto">
                 <table className="w-full min-w-[420px] text-left text-[12px]">
                   <thead className="text-[11px] text-[#9a958a]">
                     <tr>
-                      <th className="py-1.5 pr-2 font-medium">类型</th>
-                      <th className="py-1.5 pr-2 text-right font-medium">次数</th>
-                      <th className="py-1.5 pr-2 text-right font-medium">输入 tokens</th>
-                      <th className="py-1.5 pr-2 text-right font-medium">输出 tokens</th>
-                      <th className="py-1.5 pr-2 text-right font-medium">字数</th>
-                      <th className="py-1.5 text-right font-medium">≈ 费用</th>
+                      <th className="py-1.5 pr-2 font-medium">{t("类型")}</th>
+                      <th className="py-1.5 pr-2 text-right font-medium">{t("次数")}</th>
+                      <th className="py-1.5 pr-2 text-right font-medium">{t("输入 tokens")}</th>
+                      <th className="py-1.5 pr-2 text-right font-medium">{t("输出 tokens")}</th>
+                      <th className="py-1.5 pr-2 text-right font-medium">{t("字数")}</th>
+                      <th className="py-1.5 text-right font-medium">{t("≈ 费用")}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -3307,10 +3317,10 @@ function ProfileView({
             )}
           </section>
 
-          <section className="card mt-4 p-4 sm:p-5" aria-label="最近的调用">
-            <p className="text-sm font-bold text-[#101114]">最近发生的</p>
+          <section className="card mt-4 p-4 sm:p-5" aria-label={t("最近的调用")}>
+            <p className="text-sm font-bold text-[#101114]">{t("最近发生的")}</p>
             {usage.recent.length === 0 ? (
-              <p className="mt-2 text-[12px] text-[#8a867c]">还没有记录。</p>
+              <p className="mt-2 text-[12px] text-[#8a867c]">{t("还没有记录。")}</p>
             ) : (
               <ul className="mt-2 flex flex-col gap-1.5 text-[12px] text-[#4b4f57]">
                 {usage.recent.map((event, index) => (
@@ -3322,10 +3332,10 @@ function ProfileView({
                       {USAGE_KIND_LABELS[event.kind] ?? event.kind}
                     </span>
                     <span className="font-mono text-[11px] text-[#8a867c]">
-                      {event.inputTokens ? `入 ${formatCount(event.inputTokens)} · ` : ""}
-                      {event.outputTokens ? `出 ${formatCount(event.outputTokens)} · ` : ""}
-                      {event.chars ? `${formatCount(event.chars)} 字 · ` : ""}
-                      {new Date(event.at).toLocaleString("zh-CN", {
+                      {event.inputTokens ? t("入 {0} · ", formatCount(event.inputTokens)) : ""}
+                      {event.outputTokens ? t("出 {0} · ", formatCount(event.outputTokens)) : ""}
+                      {event.chars ? t("{0} 字 · ", formatCount(event.chars)) : ""}
+                      {new Date(event.at).toLocaleString(langTag(), {
                         month: "numeric",
                         day: "numeric",
                         hour: "2-digit",
@@ -3339,10 +3349,11 @@ function ProfileView({
           </section>
 
           <p className="mt-5 text-[11px] leading-relaxed text-[#9a958a]">
-            模型费用是估算：按 {usage.pricing.model} 的输入 ${usage.pricing.inputPerMillion}/M、缓存输入 $
-            {usage.pricing.cachedInputPerMillion}/M、输出 ${usage.pricing.outputPerMillion}/M 计算，实际以服务商账单为准。
-            语音朗读按真正合成（非缓存）的字数计，语音识别按每次流式会话或一键转写计，联网搜索按调用次数计，这些只统计次数。
-            明细最多保留 90 天；删掉对话不会删掉用量记录（它们不含聊天内容）。
+            {t("模型费用是估算：按 {0} 的输入 ${1}/M、缓存输入 ${2}/M、输出 ${3}/M 计算，实际以服务商账单为准。", usage.pricing.model, usage.pricing.inputPerMillion, usage.pricing.cachedInputPerMillion, usage.pricing.outputPerMillion)}
+            {" "}
+            {t("语音朗读按真正合成（非缓存）的字数计，语音识别按每次流式会话或一键转写计，联网搜索按调用次数计，这些只统计次数。")}
+            {" "}
+            {t("明细最多保留 90 天；删掉对话不会删掉用量记录（它们不含聊天内容）。")}
           </p>
         </>
       )}
@@ -3350,7 +3361,7 @@ function ProfileView({
       {onSignOut ? (
         <div className="mt-8 text-center">
           <button type="button" onClick={onSignOut} className="btn-line px-4 py-2 text-xs">
-            退出登录
+            {t("退出登录")}
           </button>
         </div>
       ) : null}
@@ -3393,15 +3404,15 @@ function GateHero({ children }: { children: React.ReactNode }) {
         className="display anim-rise mt-4 text-[2.75rem] sm:text-6xl"
         style={{ animationDelay: "60ms" }}
       >
-        你的屏幕旁，
+        {t("你的屏幕旁，")}
         <br />
-        有个声音在陪你。
+        {t("有个声音在陪你。")}
       </h1>
       <p
         className="lede anim-rise mx-auto mt-5 max-w-lg text-[15px] sm:text-lg"
         style={{ animationDelay: "120ms" }}
       >
-        一个用语音陪你聊天的搭子：看得见你的屏幕，记得你说过的事，隔一会儿还会主动回来找你搭话。
+        {t("一个用语音陪你聊天的搭子：看得见你的屏幕，记得你说过的事，隔一会儿还会主动回来找你搭话。")}
       </p>
       <div
         className="anim-rise mt-12 w-full"
@@ -3430,16 +3441,16 @@ function GateHero({ children }: { children: React.ReactNode }) {
         <DemoShowcase />
       </div>
       <p className="mt-6 text-[11px] text-[#9a958a]">
-        你的搭子会记住你聊过的事；「它记得的你」面板里可以随时删掉任何一条。
+        {t("你的搭子会记住你聊过的事；「它记得的你」面板里可以随时删掉任何一条。")}
       </p>
     </div>
   );
 }
 
 const CADENCE_OPTIONS = [
-  { label: "偶尔", minutes: 90 },
-  { label: "常聊", minutes: 45 },
-  { label: "话痨", minutes: 20 },
+  { label: t("偶尔"), minutes: 90 },
+  { label: t("常聊"), minutes: 45 },
+  { label: t("话痨"), minutes: 20 },
 ] as const;
 
 /**
@@ -3471,7 +3482,7 @@ function ProactiveMenu({
       await fn();
       onToast(message);
     } catch (error) {
-      onToast(`设置失败：${errorMessage(error)}`);
+      onToast(t("设置失败：{0}", errorMessage(error)));
     } finally {
       setBusy(false);
     }
@@ -3483,19 +3494,19 @@ function ProactiveMenu({
         type="button"
         onClick={() => setOpen(!open)}
         aria-expanded={open}
-        aria-label="主动搭话设置"
+        aria-label={t("主动搭话设置")}
         className={`shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
           enabled
             ? "border-violet-300 bg-violet-50 text-violet-700"
             : "border-[#e3ddd2] bg-white text-[#8a867c]"
         }`}
       >
-        {enabled ? "主动搭话 · 开" : "主动搭话 · 关"}
+        {enabled ? t("主动搭话 · 开") : t("主动搭话 · 关")}
       </button>
       {open && (
         <div className="anim-fade absolute right-0 top-[calc(100%+8px)] z-30 w-[min(20rem,calc(100vw-2.5rem))] rounded-2xl border border-[#e3ddd2] bg-white p-3.5 text-left shadow-[0_24px_50px_-20px_rgba(16,17,20,.35)]">
           <div className="flex items-center justify-between gap-2">
-            <p className="text-[11px] font-semibold text-[#101114]">主动搭话</p>
+            <p className="text-[11px] font-semibold text-[#101114]">{t("主动搭话")}</p>
             <button
               type="button"
               disabled={busy}
@@ -3503,8 +3514,8 @@ function ProactiveMenu({
                 void run(
                   () => setProactive({ userId: user._id, enabled: !enabled }),
                   !enabled
-                    ? "已打开主动搭话：你不说话时它也会来找你"
-                    : "已关闭主动搭话：它不会再主动开口",
+                    ? t("已打开主动搭话：你不说话时它也会来找你")
+                    : t("已关闭主动搭话：它不会再主动开口"),
                 )
               }
               aria-pressed={enabled}
@@ -3514,12 +3525,12 @@ function ProactiveMenu({
                   : "border border-[#e3ddd2] bg-white text-[#6b6e76]"
               }`}
             >
-              {enabled ? "开着" : "关着"}
+              {enabled ? t("开着") : t("关着")}
             </button>
           </div>
           <p className="mt-3 text-[11px] font-semibold text-[#101114]">
-            多久来找你一次
-            <span className="ml-1 font-normal text-[#9a958a]">你不说话的时候</span>
+            {t("多久来找你一次")}
+            <span className="ml-1 font-normal text-[#9a958a]">{t("你不说话的时候")}</span>
           </p>
           <div className="mt-1.5 flex gap-1.5">
             {CADENCE_OPTIONS.map((option) => (
@@ -3535,7 +3546,7 @@ function ProactiveMenu({
                         enabled,
                         cadenceMinutes: option.minutes,
                       }),
-                    `主动搭话频率已设为「${option.label}」`,
+                    t("主动搭话频率已设为「{0}」", option.label),
                   )
                 }
                 aria-pressed={cadence === option.minutes}
@@ -3551,9 +3562,9 @@ function ProactiveMenu({
           </div>
           <div className="mt-3 flex items-center justify-between gap-2">
             <div>
-              <p className="text-[11px] font-semibold text-[#101114]">安静时段</p>
+              <p className="text-[11px] font-semibold text-[#101114]">{t("安静时段")}</p>
               <p className="mt-0.5 text-[10px] text-[#9a958a]">
-                这段时间不主动开口（本地时间）
+                {t("这段时间不主动开口（本地时间）")}
               </p>
             </div>
             <button
@@ -3570,8 +3581,8 @@ function ProactiveMenu({
                       tzOffsetMinutes: new Date().getTimezoneOffset(),
                     }),
                   !quietOn
-                    ? `已打开安静时段：${pad(quietStart)}:00–${pad(quietEnd)}:00 不主动开口`
-                    : "已关闭安静时段：它什么时候都可能开口",
+                    ? t("已打开安静时段：{0}:00–{1}:00 不主动开口", pad(quietStart), pad(quietEnd))
+                    : t("已关闭安静时段：它什么时候都可能开口"),
                 )
               }
               aria-pressed={quietOn}
@@ -3581,16 +3592,16 @@ function ProactiveMenu({
                   : "border-[#e3ddd2] bg-white text-[#8a867c]"
               }`}
             >
-              {quietOn ? "已开启" : "已关闭"}
+              {quietOn ? t("已开启") : t("已关闭")}
             </button>
           </div>
           {quietOn && (
             <div className="mt-2 flex items-center gap-1.5 text-[11px] text-[#4b4f57]">
-              <span>从</span>
+              <span>{t("从")}</span>
               <select
                 value={quietStart}
                 disabled={busy}
-                aria-label="安静时段开始小时"
+                aria-label={t("安静时段开始小时")}
                 onChange={(event) =>
                   void run(
                     () =>
@@ -3601,7 +3612,7 @@ function ProactiveMenu({
                         endHour: quietEnd,
                         tzOffsetMinutes: new Date().getTimezoneOffset(),
                       }),
-                    `安静时段改为 ${pad(Number(event.target.value))}:00–${pad(quietEnd)}:00`,
+                    t("安静时段改为 {0}:00–{1}:00", pad(Number(event.target.value)), pad(quietEnd)),
                   )
                 }
                 className="rounded-lg border border-[#ddd6ca] bg-white px-1.5 py-0.5 text-[11px] text-[#101114] focus:border-[#101114] focus:outline-none"
@@ -3612,11 +3623,11 @@ function ProactiveMenu({
                   </option>
                 ))}
               </select>
-              <span>到</span>
+              <span>{t("到")}</span>
               <select
                 value={quietEnd}
                 disabled={busy}
-                aria-label="安静时段结束小时"
+                aria-label={t("安静时段结束小时")}
                 onChange={(event) =>
                   void run(
                     () =>
@@ -3627,7 +3638,7 @@ function ProactiveMenu({
                         endHour: Number(event.target.value),
                         tzOffsetMinutes: new Date().getTimezoneOffset(),
                       }),
-                    `安静时段改为 ${pad(quietStart)}:00–${pad(Number(event.target.value))}:00`,
+                    t("安静时段改为 {0}:00–{1}:00", pad(quietStart), pad(Number(event.target.value))),
                   )
                 }
                 className="rounded-lg border border-[#ddd6ca] bg-white px-1.5 py-0.5 text-[11px] text-[#101114] focus:border-[#101114] focus:outline-none"
@@ -3647,6 +3658,39 @@ function ProactiveMenu({
 }
 
 /** Page chrome shared by both sign-in modes. */
+/** 中文 / English switch: stores the choice, tells the server (so replies
+    follow the language too) and reloads so every t() call is re-evaluated. */
+function LanguageToggle({ userId }: { userId?: Id<"users"> }) {
+  const setLangMutation = useMutation(api.users.setLang);
+  const [busy, setBusy] = useState(false);
+  const lang = getLang();
+  const next: Lang = lang === "en" ? "zh" : "en";
+  const switchTo = async () => {
+    if (busy) return;
+    setBusy(true);
+    if (userId) {
+      try {
+        await setLangMutation({ userId, lang: next });
+      } catch {
+        // the UI switch still applies if the server didn't hear about it
+      }
+    }
+    setLang(next);
+  };
+  return (
+    <button
+      type="button"
+      onClick={() => void switchTo()}
+      disabled={busy}
+      title={t("界面语言")}
+      aria-label={t("界面语言")}
+      className="shrink-0 rounded-full border border-[#e3ddd2] bg-white px-2.5 py-1 text-[11px] font-medium text-[#6b6e76] transition hover:border-[#101114] hover:text-[#101114] disabled:opacity-50"
+    >
+      {next === "en" ? "EN" : "中文"}
+    </button>
+  );
+}
+
 function AppShell({
   user,
   gate,
@@ -3685,9 +3729,9 @@ function AppShell({
     try {
       await setNickname({ userId: user._id, nickname: next });
       setEditingName(false);
-      setToast(`好，以后叫你「${next}」`);
+      setToast(t("好，以后叫你「{0}」", next));
     } catch (error) {
-      setToast(`改称呼失败：${errorMessage(error)}`);
+      setToast(t("改称呼失败：{0}", errorMessage(error)));
     } finally {
       setSavingName(false);
     }
@@ -3727,10 +3771,16 @@ function AppShell({
             Sidecar
           </span>
           <span className="ml-1 hidden text-[13px] text-[#8a867c] sm:inline">
-            旁白
+            {t("旁白")}
           </span>
+          {!user ? (
+            <div className="ml-auto flex items-center gap-2.5">
+              <LanguageToggle />
+            </div>
+          ) : null}
           {user ? (
             <div className="ml-auto flex items-center gap-2.5">
+              <LanguageToggle userId={user._id} />
               <ProactiveMenu user={user} onToast={setToast} />
               {editingName ? (
                 <form
@@ -3745,8 +3795,8 @@ function AppShell({
                     value={nameDraft}
                     onChange={(event) => setNameDraft(event.target.value)}
                     maxLength={24}
-                    aria-label="怎么称呼你"
-                    placeholder="怎么称呼你？"
+                    aria-label={t("怎么称呼你")}
+                    placeholder={t("怎么称呼你？")}
                     className="w-28 rounded-full border border-[#ddd6ca] bg-white px-2.5 py-1 text-xs text-[#101114] focus:border-[#101114] focus:outline-none"
                   />
                   <button
@@ -3754,14 +3804,14 @@ function AppShell({
                     disabled={savingName || !nameDraft.trim()}
                     className="rounded-full bg-[#101114] px-2.5 py-1 text-[11px] font-medium text-white transition disabled:opacity-40"
                   >
-                    {savingName ? "保存中…" : "保存"}
+                    {savingName ? t("保存中…") : t("保存")}
                   </button>
                   <button
                     type="button"
                     onClick={() => setEditingName(false)}
                     className="rounded-full border border-[#e3ddd2] bg-white px-2.5 py-1 text-[11px] font-medium text-[#6b6e76]"
                   >
-                    取消
+                    {t("取消")}
                   </button>
                 </form>
               ) : (
@@ -3771,7 +3821,7 @@ function AppShell({
                     setNameDraft(user.nickname);
                     setEditingName(true);
                   }}
-                  title="点一下改称呼"
+                  title={t("点一下改称呼")}
                   className="hidden shrink-0 rounded-full px-2 py-0.5 text-sm text-[#4b4f57] transition hover:bg-white sm:inline-flex"
                 >
                   {user.nickname}
@@ -3780,16 +3830,16 @@ function AppShell({
               <button
                 type="button"
                 onClick={() => setProfileOpen(true)}
-                title="个人中心 · 用量"
+                title={t("个人中心 · 用量")}
                 className="hidden shrink-0 rounded-full border border-[#e3ddd2] bg-white px-2.5 py-1 text-[11px] font-medium text-[#6b6e76] transition hover:border-[#101114] hover:text-[#101114] sm:inline-block"
               >
-                个人中心
+                {t("个人中心")}
               </button>
               <button
                 type="button"
                 onClick={() => setProfileOpen(true)}
-                title="个人中心"
-                aria-label="个人中心"
+                title={t("个人中心")}
+                aria-label={t("个人中心")}
                 className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[#101114] text-xs font-bold text-white transition hover:opacity-85"
               >
                 {user.nickname.slice(0, 1)}
@@ -3800,7 +3850,7 @@ function AppShell({
                   onClick={onSignOut}
                   className="rounded-full border border-[#e3ddd2] bg-white px-2.5 py-1 text-[11px] font-medium text-[#6b6e76] transition hover:border-[#101114] hover:text-[#101114]"
                 >
-                  退出
+                  {t("退出")}
                 </button>
               ) : null}
             </div>
@@ -3810,7 +3860,7 @@ function AppShell({
       <main className="relative z-10">
         {user === undefined ? (
           (loading ?? (
-            <p className="p-10 text-center text-sm text-[#8a867c]">加载中…</p>
+            <p className="p-10 text-center text-sm text-[#8a867c]">{t("加载中…")}</p>
           ))
         ) : user === null ? (
           gate
@@ -3880,24 +3930,24 @@ function DeviceRoot() {
           try {
             await login({
               deviceId,
-              nickname: nickname.trim() || "朋友",
+              nickname: nickname.trim() || t("朋友"),
               tzOffsetMinutes: new Date().getTimezoneOffset(),
             });
           } catch (err) {
-            setError(`进入失败：${errorMessage(err)}`);
+            setError(t("进入失败：{0}", errorMessage(err)));
           } finally {
             setLoggingIn(false);
           }
         }}
       >
         <label htmlFor="nickname" className="sr-only">
-          我该怎么称呼你？
+          {t("我该怎么称呼你？")}
         </label>
         <input
           id="nickname"
           value={nickname}
           onChange={(event) => setNickname(event.target.value)}
-          placeholder="我该怎么称呼你？"
+          placeholder={t("我该怎么称呼你？")}
           autoComplete="nickname"
           className="field flex-1"
         />
@@ -3906,7 +3956,7 @@ function DeviceRoot() {
           disabled={loggingIn}
           className="btn-dark px-7 py-3 text-sm"
         >
-          {loggingIn ? "正在进入…" : "进入我的搭子 →"}
+          {loggingIn ? t("正在进入…") : t("进入我的搭子 →")}
         </button>
       </form>
       {error ? (
@@ -3987,7 +4037,7 @@ function WorkosRoot() {
     claimError && claiming ? (
       <div className="mx-auto flex min-h-[40vh] flex-col items-center justify-center gap-3 px-4 text-center">
         <p className="text-sm text-[#5b5e66]">
-          登录成功了，但还没把账号建好：{claimError}
+          {t("登录成功了，但还没把账号建好：{0}", claimError)}
         </p>
         <button
           type="button"
@@ -3997,7 +4047,7 @@ function WorkosRoot() {
           }}
           className="btn-dark px-5 py-2 text-sm"
         >
-          重试
+          {t("重试")}
         </button>
       </div>
     ) : undefined;
@@ -4013,10 +4063,10 @@ function WorkosRoot() {
           onClick={() => void signIn()}
           className="btn-dark px-7 py-3 text-sm"
         >
-          使用 WorkOS 登录 →
+          {t("使用 WorkOS 登录 →")}
         </button>
         <p className="text-[11px] text-[#9a958a]">
-          用邮箱验证码或 Google / GitHub 等账号登录；还没有账号会直接注册。登录后你的记忆跟着账号走，换设备也在。
+          {t("用邮箱验证码或 Google / GitHub 等账号登录；还没有账号会直接注册。登录后你的记忆跟着账号走，换设备也在。")}
         </p>
         <button
           type="button"
@@ -4030,7 +4080,7 @@ function WorkosRoot() {
           }}
           className="text-[11px] text-[#6b6e76] underline decoration-[#c9c2b5] underline-offset-2 transition hover:text-[#101114]"
         >
-          先不登录，试用一下（数据只留在这台设备）
+          {t("先不登录，试用一下（数据只留在这台设备）")}
         </button>
       </div>
     </GateHero>

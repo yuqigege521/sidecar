@@ -10,6 +10,7 @@ import { assertCanAccessSessionFromAction } from "./authz";
 import { rateLimit } from "./rates";
 import { relatedMemoryLines } from "./memoryText";
 import { trackUsage } from "./usageTrack";
+import { withLanguage } from "./lang";
 import { inQuietHours, msUntilQuietEnd } from "./quiet";
 
 const TONE: Record<string, string> = {
@@ -52,12 +53,16 @@ async function gatherMemoryLines(
   return Array.from(new Set([...profileLines, ...localLines])).slice(0, 30);
 }
 
-function systemFor(persona: string, memories: string[]): string {
+function systemFor(
+  persona: string,
+  memories: string[],
+  lang?: string | null,
+): string {
   const tone = TONE[persona] ?? TONE.friend;
   const memoryBlock = memories.length
     ? `\n\n你记得的事（关于用户）：\n${memories.map((line) => `- ${line}`).join("\n")}`
     : "";
-  return `${tone}\n${PROACTIVE_RULES}${memoryBlock}`;
+  return withLanguage(`${tone}\n${PROACTIVE_RULES}${memoryBlock}`, lang);
 }
 
 type WebResult = { title: string; url: string; snippet: string };
@@ -150,10 +155,12 @@ async function composeProactive(
     namespace?: string;
     /** Whose usage row the LLM tokens are booked to (same as the namespace). */
     userId?: Id<"users">;
+    /** The user's interface language ("en" → English lines). */
+    lang?: string | null;
     model: ReturnType<typeof getChatModel>;
   },
 ): Promise<{ text: string; usedSearch: boolean; topic: string }> {
-  const system = systemFor(args.persona, args.memories);
+  const system = systemFor(args.persona, args.memories, args.lang);
   const memoryLines = args.memories.length
     ? args.memories.map((line) => `- ${line}`).join("\n")
     : "（暂时没有关于用户的记忆）";
@@ -276,7 +283,7 @@ export const deliverTopic = internalAction({
         `${topic.seed} ${topic.title}`,
         memories,
       );
-      const system = systemFor(session.persona, memories);
+      const system = systemFor(session.persona, memories, user.lang);
       const activityNote = activity ? `\n（你刚看到用户屏幕上：${activity}）` : "";
       const relatedNote = related.length
         ? `\n（可能相关的旧记忆：${related.slice(0, 5).join("；")}）`
@@ -329,6 +336,7 @@ export const suggestNow = action({
     if (session.status !== "live") throw new Error("这场已经结束了");
     const userId = session.userId;
     if (!userId) throw new Error("先登录再让它找话题");
+    const userRow = await ctx.runQuery(internal.users.getInternal, { userId });
     await rateLimit(ctx, "suggest", userId);
     await rateLimit(ctx, "llmGlobal");
     try {
@@ -344,6 +352,7 @@ export const suggestNow = action({
         recent,
         namespace: userId,
         userId,
+        lang: userRow?.lang,
         model: getChatModel(),
       });
       await ctx.runMutation(internal.sidecar.addAgentRemark, {
@@ -412,6 +421,7 @@ export const gameChatTick = internalAction({
           hint: `用户正在${info.activity}，有一阵没说话了。顺着这个画面自然地开一句：可以问一个关于画面的好奇问题，或者一句应景的话；别重复最近说过的。`,
           namespace: user._id,
           userId: user._id,
+          lang: user.lang,
           model: getChatModel(),
         });
         await ctx.runMutation(internal.sidecar.addAgentRemark, {
@@ -474,6 +484,7 @@ export const tick = internalAction({
           recent,
           namespace: user._id,
           userId: user._id,
+          lang: user.lang,
           model: getChatModel(),
         });
         await ctx.runMutation(internal.sidecar.addAgentRemark, {

@@ -1,10 +1,12 @@
 /* Spoken-voice preferences: AssemblyAI TTS voices + browser speech synthesis. */
 
+import { t } from "./i18n";
+
 export const VOICE_STYLES = [
-  { id: "natural", label: "自然", rate: 1.02, pitchOffset: 0 },
-  { id: "low", label: "低沉", rate: 0.94, pitchOffset: -0.22 },
-  { id: "bright", label: "清亮", rate: 1.08, pitchOffset: 0.22 },
-  { id: "fast", label: "连珠炮", rate: 1.2, pitchOffset: 0.05 },
+  { id: "natural", label: t("自然"), rate: 1.02, pitchOffset: 0 },
+  { id: "low", label: t("低沉"), rate: 0.94, pitchOffset: -0.22 },
+  { id: "bright", label: t("清亮"), rate: 1.08, pitchOffset: 0.22 },
+  { id: "fast", label: t("连珠炮"), rate: 1.2, pitchOffset: 0.05 },
 ] as const;
 
 export type VoiceStyleId = (typeof VOICE_STYLES)[number]["id"];
@@ -13,14 +15,14 @@ export type VoiceEngine = "assemblyai" | "browser";
 
 /** AssemblyAI Text-to-Speech voices (slugs from assemblyai.com/docs/tts/voices). */
 export const AAI_VOICES = [
-  { id: "aai-hongbin", label: "Hongbin · 普通话男声", lang: "chinese" },
-  { id: "aai-heitung", label: "Hei-tung · 粤语女声", lang: "cantonese" },
-  { id: "aai-selena", label: "Selena · 英语女声（清亮）", lang: "chinese" },
-  { id: "aai-charlotte", label: "Charlotte · 英语女声（成熟）", lang: "chinese" },
-  { id: "aai-montgomery", label: "Montgomery · 英语男声（低沉）", lang: "chinese" },
-  { id: "aai-wallace", label: "Wallace · 英语男声（高音）", lang: "chinese" },
-  { id: "aai-arno", label: "Arno · 英语男声（沙哑）", lang: "chinese" },
-  { id: "aai-darla", label: "Darla · 英语女声（温暖）", lang: "chinese" },
+  { id: "aai-hongbin", label: t("Hongbin · 普通话男声"), lang: "chinese" },
+  { id: "aai-heitung", label: t("Hei-tung · 粤语女声"), lang: "cantonese" },
+  { id: "aai-selena", label: t("Selena · 英语女声（清亮）"), lang: "chinese" },
+  { id: "aai-charlotte", label: t("Charlotte · 英语女声（成熟）"), lang: "chinese" },
+  { id: "aai-montgomery", label: t("Montgomery · 英语男声（低沉）"), lang: "chinese" },
+  { id: "aai-wallace", label: t("Wallace · 英语男声（高音）"), lang: "chinese" },
+  { id: "aai-arno", label: t("Arno · 英语男声（沙哑）"), lang: "chinese" },
+  { id: "aai-darla", label: t("Darla · 英语女声（温暖）"), lang: "chinese" },
 ] as const;
 
 export type VoicePrefs = {

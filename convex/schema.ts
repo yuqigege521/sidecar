@@ -38,6 +38,8 @@ export default defineSchema({
     quietEndHour: v.optional(v.number()),
     // Browser `new Date().getTimezoneOffset()` (minutes to add to local → UTC).
     tzOffsetMinutes: v.optional(v.number()),
+    // Interface language the user picked ("zh" | "en"): replies follow it.
+    lang: v.optional(v.string()),
     createdAt: v.number(),
     lastSeenAt: v.number(),
   })

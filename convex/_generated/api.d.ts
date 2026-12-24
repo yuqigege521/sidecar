@@ -13,6 +13,7 @@ import type * as authz from "../authz.js";
 import type * as cleanup from "../cleanup.js";
 import type * as crons from "../crons.js";
 import type * as http from "../http.js";
+import type * as lang from "../lang.js";
 import type * as llm from "../llm.js";
 import type * as lookBudget from "../lookBudget.js";
 import type * as memorySync from "../memorySync.js";
@@ -45,6 +46,7 @@ declare const fullApi: ApiFromModules<{
   cleanup: typeof cleanup;
   crons: typeof crons;
   http: typeof http;
+  lang: typeof lang;
   llm: typeof llm;
   lookBudget: typeof lookBudget;
   memorySync: typeof memorySync;

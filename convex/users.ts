@@ -166,6 +166,18 @@ export const getInternal = internalQuery({
   handler: async (ctx, args) => await ctx.db.get(args.userId),
 });
 
+/** Store the interface language ("zh" | "en"); the model answers in it too. */
+export const setLang = mutation({
+  args: {
+    userId: v.id("users"),
+    lang: v.union(v.literal("zh"), v.literal("en")),
+  },
+  handler: async (ctx, args) => {
+    await assertCanAccessUser(ctx, args.userId);
+    await ctx.db.patch(args.userId, { lang: args.lang });
+  },
+});
+
 /** Turn proactive check-ins on or off for a user. */
 export const setProactive = mutation({
   args: {
