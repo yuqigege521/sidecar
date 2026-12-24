@@ -30,3 +30,6 @@ dist-ssr
 # Electron build output
 release/
 
+# e2e screenshots (kept only with --keep)
+e2e/.out/
+

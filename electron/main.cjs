@@ -25,6 +25,7 @@ const {
   shell,
 } = require("electron");
 const path = require("node:path");
+const { format: fillShell, shellStrings } = require("./shell-i18n.cjs");
 
 const DEV = process.argv.includes("--dev");
 const SMOKE = process.argv.includes("--smoke");
@@ -45,6 +46,14 @@ let pointerWin = null;
 let pointerTimer = null;
 let unreadCount = 0;
 let quitting = false;
+// Interface language of the renderer, reported over IPC (sidecar:lang):
+// tray menu, tooltips, notifications and the window title all follow it.
+let shellLang = "zh";
+
+/** Look up a shell string in the current interface language. */
+function S(key, ...args) {
+  return fillShell(shellStrings(shellLang)[key] ?? key, ...args);
+}
 
 /** Capture the primary screen as a JPEG data URL (no picker dialog). */
 async function captureScreen() {
@@ -77,8 +86,8 @@ async function captureAndSend() {
     win.webContents.send("sidecar:capture", dataUrl);
     if (Notification.isSupported() && !SMOKE) {
       new Notification({
-        title: "Sidecar 旁白",
-        body: "刚拍了一张屏幕，发给搭子看一眼。",
+        title: S("notifyTitle"),
+        body: S("notifyBody"),
         silent: true,
       }).show();
     }
@@ -186,9 +195,7 @@ function setTrayUnread(count) {
   unreadCount = Math.max(0, Math.floor(Number(count) || 0));
   if (!tray) return;
   tray.setToolTip(
-    unreadCount > 0
-      ? `Sidecar 旁白 — ${unreadCount} 条未读`
-      : "Sidecar 旁白 — 看得见你屏幕的语音搭子",
+    unreadCount > 0 ? S("unread", unreadCount) : S("tagline"),
   );
 }
 
@@ -208,7 +215,7 @@ function createWindow() {
     height: 880,
     minWidth: 900,
     minHeight: 620,
-    title: "Sidecar 旁白",
+    title: S("windowTitle"),
     icon: ICON_PATH,
     backgroundColor: "#f5f2ec",
     autoHideMenuBar: true,
@@ -240,7 +247,7 @@ function createWindow() {
 
   if (SMOKE_POINT) {
     win.webContents.once("did-finish-load", () => {
-      showPoint({ focus: { x: 0.5, y: 0.4, w: 0.2, h: 0.12 }, text: "看这里" });
+      showPoint({ focus: { x: 0.5, y: 0.4, w: 0.2, h: 0.12 }, text: S("pointText") });
       setTimeout(async () => {
         try {
           if (!pointerWin || pointerWin.isDestroyed()) {
@@ -287,23 +294,21 @@ function createWindow() {
   }
 }
 
-function createTray() {
-  const icon = nativeImage.createFromPath(ICON_PATH).resize({ width: 16, height: 16 });
-  tray = new Tray(icon);
-  tray.setToolTip("Sidecar 旁白 — 看得见你屏幕的语音搭子");
-  const menu = Menu.buildFromTemplate([
-    { label: "显示 / 隐藏窗口", click: toggleWindow },
+/** Build the tray menu in the current interface language. */
+function trayTemplate() {
+  return [
+    { label: S("trayShowHide"), click: toggleWindow },
     {
-      label: `让它看一眼屏幕  (${HOTKEY_CAPTURE.replace("CommandOrControl", "Ctrl")})`,
+      label: S("trayCapture", HOTKEY_CAPTURE.replace("CommandOrControl", "Ctrl")),
       click: () => void captureAndSend(),
     },
     {
-      label: "在浏览器中打开网页版",
+      label: S("trayOpenWeb"),
       click: () => void shell.openExternal("https://outgoing-mouse-31.convex.site"),
     },
     { type: "separator" },
     {
-      label: "开机自动启动（住在托盘里）",
+      label: S("trayAutostart"),
       type: "checkbox",
       checked: Boolean(app.getLoginItemSettings().openAtLogin),
       click: (item) => {
@@ -319,14 +324,34 @@ function createTray() {
       },
     },
     {
-      label: "退出 Sidecar",
+      label: S("trayQuit"),
       click: () => {
         quitting = true;
         app.quit();
       },
     },
-  ]);
-  tray.setContextMenu(menu);
+  ];
+}
+
+function applyTrayMenu() {
+  if (!tray) return;
+  tray.setContextMenu(Menu.buildFromTemplate(trayTemplate()));
+  tray.setToolTip(unreadCount > 0 ? S("unread", unreadCount) : S("tagline"));
+}
+
+/** The renderer reports its interface language; tray + notifications follow. */
+function setShellLang(lang) {
+  const next = lang === "en" ? "en" : "zh";
+  if (next === shellLang) return;
+  shellLang = next;
+  applyTrayMenu();
+  if (win && !win.isDestroyed()) win.setTitle(S("windowTitle"));
+}
+
+function createTray() {
+  const icon = nativeImage.createFromPath(ICON_PATH).resize({ width: 16, height: 16 });
+  tray = new Tray(icon);
+  applyTrayMenu();
   tray.on("click", toggleWindow);
 }
 
@@ -369,6 +394,7 @@ if (!gotLock) {
     });
     ipcMain.on("sidecar:point", (_event, payload) => showPoint(payload));
     ipcMain.on("sidecar:unread", (_event, count) => setTrayUnread(count));
+    ipcMain.on("sidecar:lang", (_event, lang) => setShellLang(lang));
     createWindow();
     if (!SMOKE && !SMOKE_POINT) {
       createTray();

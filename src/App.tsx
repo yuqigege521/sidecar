@@ -33,6 +33,8 @@ import {
   availableVoices,
   getVoicePrefs,
   saveVoicePrefs,
+  ttsVoiceFor,
+  voicesForLang,
   type VoicePrefs,
 } from "./lib/voice";
 
@@ -271,13 +273,14 @@ async function speakNow(text: string, persona: PersonaId, tts?: TtsSpeak) {
     VOICE_STYLES.find((s) => s.id === getVoicePrefs().style) ?? VOICE_STYLES[0];
 
   if (getVoicePrefs().engine === "assemblyai" && tts) {
-    const voice =
-      AAI_VOICES.find((v) => v.id === getVoicePrefs().aaiVoice) ?? AAI_VOICES[0];
+    // The voice + text language follow the interface language: English UI asks
+    // AssemblyAI for English text with an English-native voice.
+    const voice = ttsVoiceFor(getLang(), getVoicePrefs());
     const sentences = splitSentences(text);
     if (sentences.length === 0) return;
     try {
       const requests = sentences.map((sentence) =>
-        tts({ text: sentence, voiceId: voice.id, language: voice.lang }),
+        tts({ text: sentence, voiceId: voice.voiceId, language: voice.language }),
       );
       // If we bail out on one failed sentence, the other requests may still
       // reject later; swallow those so they don't surface as unhandled.
@@ -316,10 +319,14 @@ async function speakNow(text: string, persona: PersonaId, tts?: TtsSpeak) {
   const chosen = getVoicePrefs().voiceURI
     ? voices.find((voice) => voice.voiceURI === getVoicePrefs().voiceURI)
     : undefined;
-  const zhVoice =
-    chosen ?? voices.find((voice) => voice.lang.toLowerCase().startsWith("zh"));
-  utterance.lang = zhVoice?.lang ?? "zh-CN";
-  if (zhVoice) utterance.voice = zhVoice;
+  const wantEn = getLang() === "en";
+  const langVoice =
+    chosen ??
+    voices.find((voice) =>
+      voice.lang.toLowerCase().startsWith(wantEn ? "en" : "zh"),
+    );
+  utterance.lang = langVoice?.lang ?? (wantEn ? "en-US" : "zh-CN");
+  if (langVoice) utterance.voice = langVoice;
   utterance.rate = style.rate;
   utterance.pitch = Math.max(
     0.4,
@@ -1182,8 +1189,12 @@ function VoicePicker({
   const styleLabel =
     VOICE_STYLES.find((s) => s.id === prefs.style)?.label ?? t("自然");
   const chosenVoice = voices.find((v) => v.voiceURI === prefs.voiceURI);
+  const lang = getLang();
+  // What will actually be spoken: in English mode a Chinese-only voice is
+  // swapped for the English default, so show that one as selected.
+  const effective = ttsVoiceFor(lang, prefs);
   const aaiVoice =
-    AAI_VOICES.find((v) => v.id === prefs.aaiVoice) ?? AAI_VOICES[0];
+    AAI_VOICES.find((v) => v.id === effective.voiceId) ?? AAI_VOICES[0];
   const pillLabel =
     prefs.engine === "assemblyai"
       ? `${aaiVoice.label.split(" · ")[0]} · TTS`
@@ -1245,14 +1256,14 @@ function VoicePicker({
                 </span>
               </p>
               <select
-                value={prefs.aaiVoice}
+                value={effective.voiceId}
                 onChange={(event) =>
                   update({ ...prefs, aaiVoice: event.target.value })
                 }
                 aria-label={t("选择 AssemblyAI 声音")}
                 className="mt-1.5 w-full rounded-xl border border-[#ddd6ca] bg-white px-2.5 py-1.5 text-xs text-[#101114] focus:border-[#101114] focus:outline-none"
               >
-                {AAI_VOICES.map((voice) => (
+                {voicesForLang(lang).map((voice) => (
                   <option key={voice.id} value={voice.id}>
                     {voice.label}
                   </option>
@@ -3745,6 +3756,11 @@ function AppShell({
     setEditingName(false);
     setProfileOpen(false);
   }, [userId]);
+
+  // Desktop shell: keep the tray / notifications in the interface language.
+  useEffect(() => {
+    getDesktopBridge()?.setLang?.(getLang());
+  }, []);
 
   // Coming back to the tab clears the unread marker in the title.
   useEffect(() => {

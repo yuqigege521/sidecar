@@ -97,7 +97,7 @@ const EN: Record<string, string> = {
   "朗读引擎": "Engine",
   "AssemblyAI 听写": "AssemblyAI",
   "由浏览器提供": "Provided by the browser",
-  "自动（优先中文声音）": "Auto (prefers Chinese voices)",
+  "自动（优先中文声音）": "Auto (prefers your language)",
   "浏览器声音": "Browser voice",
   "Hongbin · 普通话男声": "Hongbin · Mandarin male",
   "Hei-tung · 粤语女声": "Hei-tung · Cantonese female",

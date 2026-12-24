@@ -1,12 +1,16 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
   AAI_VOICES,
+  DEFAULT_AAI_VOICE,
   DEFAULT_PREFS,
+  ENGLISH_TTS_LANGUAGE,
   VOICE_STORAGE_KEY,
   VOICE_STYLES,
   getVoicePrefs,
   loadVoicePrefs,
   saveVoicePrefs,
+  ttsVoiceFor,
+  voicesForLang,
   type VoicePrefs,
 } from "./voice";
 
@@ -123,6 +127,78 @@ describe("voice catalogs", () => {
     for (const voice of AAI_VOICES) {
       expect(voice.id).toMatch(/^aai-[a-z]+$/);
       expect(["chinese", "cantonese"]).toContain(voice.lang);
+      expect(["zh", "en"]).toContain(voice.native);
     }
+  });
+});
+
+describe("ttsVoiceFor (voice follows the interface language)", () => {
+  const prefs = (aaiVoice: string): VoicePrefs => ({ ...DEFAULT_PREFS, aaiVoice });
+
+  it("Chinese mode keeps the saved voice and its own text language", () => {
+    expect(ttsVoiceFor("zh", prefs("aai-hongbin"))).toEqual({
+      voiceId: "aai-hongbin",
+      language: "chinese",
+    });
+    expect(ttsVoiceFor("zh", prefs("aai-heitung"))).toEqual({
+      voiceId: "aai-heitung",
+      language: "cantonese",
+    });
+    expect(ttsVoiceFor("zh", prefs("aai-selena"))).toEqual({
+      voiceId: "aai-selena",
+      language: "chinese",
+    });
+    expect(ttsVoiceFor("zh", prefs("aai-nope"))).toEqual({
+      voiceId: "aai-hongbin",
+      language: "chinese",
+    });
+  });
+
+  it("English mode asks for English text and swaps a Chinese-only voice", () => {
+    // Default voice is Hongbin (Mandarin) → English default instead.
+    expect(ttsVoiceFor("en", prefs("aai-hongbin"))).toEqual({
+      voiceId: DEFAULT_AAI_VOICE.en,
+      language: ENGLISH_TTS_LANGUAGE,
+    });
+    expect(ttsVoiceFor("en", prefs("aai-heitung"))).toEqual({
+      voiceId: DEFAULT_AAI_VOICE.en,
+      language: "english",
+    });
+    // An English-native voice the user picked is kept.
+    expect(ttsVoiceFor("en", prefs("aai-charlotte"))).toEqual({
+      voiceId: "aai-charlotte",
+      language: "english",
+    });
+    expect(ttsVoiceFor("en", prefs("aai-montgomery"))).toEqual({
+      voiceId: "aai-montgomery",
+      language: "english",
+    });
+    // Unknown saved voice in English mode → the English default.
+    expect(ttsVoiceFor("en", prefs("aai-nope"))).toEqual({
+      voiceId: DEFAULT_AAI_VOICE.en,
+      language: "english",
+    });
+  });
+
+  it("the English default is an English-native voice", () => {
+    const def = AAI_VOICES.find((v) => v.id === DEFAULT_AAI_VOICE.en);
+    expect(def?.native).toBe("en");
+    const zhDef = AAI_VOICES.find((v) => v.id === DEFAULT_AAI_VOICE.zh);
+    expect(zhDef?.native).toBe("zh");
+  });
+});
+
+describe("voicesForLang", () => {
+  it("lists the interface language's native voices first, keeping all of them", () => {
+    const en = voicesForLang("en");
+    const zh = voicesForLang("zh");
+    expect(en).toHaveLength(AAI_VOICES.length);
+    expect(zh).toHaveLength(AAI_VOICES.length);
+    expect(en[0].native).toBe("en");
+    expect(zh[0].native).toBe("zh");
+    // The boundary: all English-native ones first for en.
+    const enCount = AAI_VOICES.filter((v) => v.native === "en").length;
+    expect(en.slice(0, enCount).every((v) => v.native === "en")).toBe(true);
+    expect(en.slice(enCount).every((v) => v.native === "zh")).toBe(true);
   });
 });
