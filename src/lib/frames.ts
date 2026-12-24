@@ -83,3 +83,50 @@ export function stuckRecheckDue(
 ): boolean {
   return sameSince !== null && now - sameSince >= intervalMs;
 }
+
+/** Shortest gap between two change-triggered captures (don't spam on motion). */
+export const CHANGE_MIN_GAP_MS = 4_000;
+/** Share of hash bits that must differ for the screen to count as "changed". */
+export const CHANGE_THRESHOLD = 0.22;
+
+/**
+ * Change-triggered capture: when the screen changed noticeably since the last
+ * frame that was sent (and enough time has passed), look right away instead
+ * of waiting for the cadence tick. A quiet screen is never sent twice.
+ */
+export function changeTriggered(
+  lastSig: string | null,
+  curSig: string | null,
+  sinceLastSendMs: number,
+  opts: { minGapMs?: number; threshold?: number } = {},
+): boolean {
+  if (!lastSig || !curSig) return false;
+  if (lastSig.length !== curSig.length) return false;
+  if (sinceLastSendMs < (opts.minGapMs ?? CHANGE_MIN_GAP_MS)) return false;
+  const distance = hashDistance(lastSig, curSig);
+  return distance / curSig.length > (opts.threshold ?? CHANGE_THRESHOLD);
+}
+
+/**
+ * Cheap 16×9 grayscale signature of the current video frame, without encoding
+ * or uploading anything — the change watcher peeks every couple of seconds.
+ */
+export function peekVideoSignature(video: HTMLVideoElement): string | null {
+  try {
+    if (!video.videoWidth || !video.videoHeight) return null;
+    const canvas = document.createElement("canvas");
+    canvas.width = SAMPLE_W;
+    canvas.height = SAMPLE_H;
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    if (!context) return null;
+    context.drawImage(video, 0, 0, SAMPLE_W, SAMPLE_H);
+    const data = context.getImageData(0, 0, SAMPLE_W, SAMPLE_H).data;
+    const gray: number[] = [];
+    for (let i = 0; i < data.length; i += 4) {
+      gray.push(0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]);
+    }
+    return averageHash(gray);
+  } catch {
+    return null;
+  }
+}

@@ -21,6 +21,7 @@ import {
   assertCanAccessUser,
 } from "./authz";
 import { callerKey, rateLimit } from "./rates";
+import { LOOK_BUDGET_PER_HOUR } from "./lookBudget";
 import type { Id } from "./_generated/dataModel";
 
 const DEFAULT_TITLES = {
@@ -323,9 +324,23 @@ export const regenerateLastReply = mutation({
   },
 });
 
+export const looksInLastHourInternal = internalQuery({
+  args: { sessionId: v.id("sessions") },
+  handler: async (ctx, args) => {
+    const hourAgo = Date.now() - 60 * 60 * 1000;
+    const recent = await ctx.db
+      .query("snapshots")
+      .withIndex("by_session", (q) => q.eq("sessionId", args.sessionId))
+      .order("desc")
+      .take(LOOK_BUDGET_PER_HOUR + 1);
+    return recent.filter((snapshot) => snapshot.takenAt > hourAgo).length;
+  },
+});
+
 /**
  * Public action: the client uploaded a screenshot; store it and schedule the
- * agent's spoken remark. Returns the snapshot id immediately.
+ * agent's spoken remark. Returns the snapshot id (null when the hourly look
+ * budget is spent) immediately.
  */
 export const look = action({
   args: {
@@ -333,7 +348,10 @@ export const look = action({
     storageId: v.id("_storage"),
     note: v.optional(v.string()),
   },
-  handler: async (ctx, args): Promise<Id<"snapshots">> => {
+  handler: async (
+    ctx,
+    args,
+  ): Promise<{ snapshotId: Id<"snapshots"> | null; overBudget: boolean }> => {
     const session = await ctx.runQuery(internal.sidecar.getSessionInternal, {
       sessionId: args.sessionId,
     });
@@ -342,6 +360,19 @@ export const look = action({
     if (session.status !== "live") throw new Error("这场已经结束了");
     await rateLimit(ctx, "look", session.userId ?? session._id);
     await rateLimit(ctx, "llmGlobal");
+    const used: number = await ctx.runQuery(
+      internal.sidecar.looksInLastHourInternal,
+      { sessionId: args.sessionId },
+    );
+    if (used >= LOOK_BUDGET_PER_HOUR) {
+      // Up to budget for this hour: drop the frame and clean up the upload.
+      try {
+        await ctx.storage.delete(args.storageId);
+      } catch {
+        // the blob may already be gone
+      }
+      return { snapshotId: null, overBudget: true };
+    }
     const snapshotId: Id<"snapshots"> = await ctx.runMutation(
       internal.sidecar.recordSnapshot,
       {
@@ -354,7 +385,7 @@ export const look = action({
       sessionId: args.sessionId,
       snapshotId,
     });
-    return snapshotId;
+    return { snapshotId, overBudget: false };
   },
 });
 

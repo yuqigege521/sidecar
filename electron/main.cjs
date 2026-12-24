@@ -50,7 +50,7 @@ let quitting = false;
 async function captureScreen() {
   const display = screen.getPrimaryDisplay();
   const { width, height } = display.size;
-  const maxEdge = 1600;
+  const maxEdge = 1280;
   const scale = Math.min(1, maxEdge / Math.max(width, height));
   const sources = await desktopCapturer.getSources({
     types: ["screen"],
@@ -62,7 +62,7 @@ async function captureScreen() {
   if (!sources.length) return null;
   const primary =
     sources.find((s) => String(s.display_id) === String(display.id)) ?? sources[0];
-  const jpeg = primary.thumbnail.toJPEG(85);
+  const jpeg = primary.thumbnail.toJPEG(78);
   if (!jpeg || jpeg.length === 0) return null;
   return `data:image/jpeg;base64,${jpeg.toString("base64")}`;
 }

@@ -4,6 +4,7 @@ import rateLimiterTest from "@convex-dev/rate-limiter/test";
 import { describe, expect, it } from "vitest";
 import { api, internal } from "./_generated/api";
 import schema from "./schema";
+import { LOOK_BUDGET_PER_HOUR } from "./lookBudget";
 import type { Id } from "./_generated/dataModel";
 
 // Only the modules that don't need Node.js runtime APIs are loaded; the
@@ -1107,6 +1108,70 @@ describe("rate limits", () => {
     await expect(
       t.action(api.sidecar.ask, { sessionId: otherSession, text: "另一人" }),
     ).resolves.toBeNull();
+  });
+});
+
+describe("look budget brake", () => {
+  it("drops looks once the rolling hour's budget is spent", async () => {
+    const t = makeT();
+    const userId = await makeUser(t, "dev-budget", "阿泽");
+    const sessionId = await makeSession(t, userId);
+    const now = Date.now();
+    await t.run(async (ctx) => {
+      const storageId = await ctx.storage.store(
+        new Blob(["x"], { type: "image/jpeg" }),
+      );
+      for (let i = 0; i < LOOK_BUDGET_PER_HOUR; i++) {
+        await ctx.db.insert("snapshots", {
+          sessionId,
+          storageId,
+          takenAt: now - (i + 1) * 1000,
+        });
+      }
+    });
+    expect(
+      await t.query(internal.sidecar.looksInLastHourInternal, { sessionId }),
+    ).toBe(LOOK_BUDGET_PER_HOUR);
+    const storageId = await t.run((ctx) =>
+      ctx.storage.store(new Blob(["y"], { type: "image/jpeg" })),
+    );
+    const res = await t.action(api.sidecar.look, { sessionId, storageId });
+    expect(res.overBudget).toBe(true);
+    expect(res.snapshotId).toBeNull();
+    const stored = await t.run(async (ctx) => ({
+      snapshots: (await ctx.db.query("snapshots").collect()).length,
+      blob: await ctx.storage.get(storageId),
+    }));
+    expect(stored.snapshots).toBe(LOOK_BUDGET_PER_HOUR);
+    expect(stored.blob).toBeNull();
+  });
+
+  it("snapshots older than an hour do not count and a look within budget goes through", async () => {
+    const t = makeT();
+    const userId = await makeUser(t, "dev-budget2", "阿泽");
+    const sessionId = await makeSession(t, userId);
+    const twoHoursAgo = Date.now() - 2 * 60 * 60 * 1000;
+    await t.run(async (ctx) => {
+      const storageId = await ctx.storage.store(
+        new Blob(["x"], { type: "image/jpeg" }),
+      );
+      for (let i = 0; i < 20; i++) {
+        await ctx.db.insert("snapshots", {
+          sessionId,
+          storageId,
+          takenAt: twoHoursAgo - i * 1000,
+        });
+      }
+    });
+    expect(
+      await t.query(internal.sidecar.looksInLastHourInternal, { sessionId }),
+    ).toBe(0);
+    const storageId = await t.run((ctx) =>
+      ctx.storage.store(new Blob(["y"], { type: "image/jpeg" })),
+    );
+    const res = await t.action(api.sidecar.look, { sessionId, storageId });
+    expect(res.overBudget).toBe(false);
+    expect(res.snapshotId).not.toBeNull();
   });
 });
 

@@ -275,6 +275,34 @@ export const reactToSnapshot = internalAction({
       if (!blob) throw new Error("截图文件丢失");
       const bytes = new Uint8Array(await blob.arrayBuffer());
       const dataUrl = `data:image/jpeg;base64,${Buffer.from(bytes).toString("base64")}`;
+      // A change-triggered look ("changed") gets the frame right before it as
+      // well, so one call can talk about what just happened (上一帧 → 这一帧)
+      // instead of continuous capturing.
+      let previousUrl: string | null = null;
+      if (snapshot.note === "changed") {
+        try {
+          const recentSnaps: Array<{
+            _id: Id<"snapshots">;
+            storageId: Id<"_storage">;
+            takenAt: number;
+          }> = await ctx.runQuery(internal.sidecar.recentSnapshotsInternal, {
+            sessionId: args.sessionId,
+            limit: 4,
+          });
+          const index = recentSnaps.findIndex((s) => s._id === args.snapshotId);
+          const previous = index >= 0 ? recentSnaps[index + 1] : undefined;
+          if (previous && Date.now() - previous.takenAt < 90_000) {
+            const prevBlob = await ctx.storage.get(previous.storageId);
+            if (prevBlob) {
+              previousUrl = `data:image/jpeg;base64,${Buffer.from(
+                new Uint8Array(await prevBlob.arrayBuffer()),
+              ).toString("base64")}`;
+            }
+          }
+        } catch {
+          // the before-frame is a nice-to-have
+        }
+      }
       // Pacing + stuck frame context from the recent lines.
       const agentLines = recent
         .filter((r) => r.role === "agent" && !r.text.startsWith("⚠️"))
@@ -300,16 +328,32 @@ export const reactToSnapshot = internalAction({
       ]
         .filter(Boolean)
         .join("\n");
+      const intro = "像一个坐在旁边的朋友那样看一眼，再决定要不要开口、怎么开口：好奇就顺势问一个关于画面的具体问题（你现在在做什么、这个道具/技能是干嘛的、刚才为什么那么选），有感触就说一句，他明显卡住或报错就给一条小提示；没什么可说的就按约定跳过。";
+      const changeBlock = previousUrl
+        ? "这是刚换过画面的两帧：先看上一帧（几秒前），再看这一帧（现在）。可以对比变化——发生了什么、现在是什么情况；没什么值得说的就按约定跳过。"
+        : "这是用户此刻屏幕的截图。";
+      const contentParts: Array<
+        { type: "text"; text: string } | { type: "image"; image: string }
+      > = [];
+      if (previousUrl) {
+        contentParts.push({ type: "text", text: "上一帧（几秒前）：" });
+        contentParts.push({ type: "image", image: previousUrl });
+        contentParts.push({
+          type: "text",
+          text: `这一帧（现在）。${changeBlock}${intro}${contextNote ? `\n${contextNote}` : ""}\n${REMARK_JSON_FORMAT}`,
+        });
+        contentParts.push({ type: "image", image: dataUrl });
+      } else {
+        contentParts.push({
+          type: "text",
+          text: `${changeBlock}${intro}${contextNote ? `\n${contextNote}` : ""}\n${REMARK_JSON_FORMAT}`,
+        });
+        contentParts.push({ type: "image", image: dataUrl });
+      }
       const prompt: ModelMessage[] = [
         {
           role: "user",
-          content: [
-            {
-              type: "text",
-              text: `这是用户此刻屏幕的截图。像一个坐在旁边的朋友那样看一眼，再决定要不要开口、怎么开口：好奇就顺势问一个关于画面的具体问题（你现在在做什么、这个道具/技能是干嘛的、刚才为什么那么选），有感触就说一句，他明显卡住或报错就给一条小提示；没什么可说的就按约定跳过。${contextNote ? `\n${contextNote}` : ""}\n${REMARK_JSON_FORMAT}`,
-            },
-            { type: "image", image: dataUrl },
-          ],
+          content: contentParts,
         },
       ];
       const agent = getAgent();

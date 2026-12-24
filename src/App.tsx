@@ -7,8 +7,10 @@ import { downsampleToInt16 } from "./lib/audio";
 import { sentencePrefix, splitSentences } from "./lib/speak";
 import { looksLikeEcho } from "./lib/echo";
 import {
+  changeTriggered,
   frameSignature,
   isNearDuplicate,
+  peekVideoSignature,
   stuckRecheckDue,
 } from "./lib/frames";
 import {
@@ -587,6 +589,12 @@ function ScreenPanel({
   // When the current unchanged screen was first noticed (for the stuck re-check).
   const sameSinceRef = useRef<number | null>(null);
   const [skippedSame, setSkippedSame] = useState(false);
+  // When the last frame was uploaded (change-triggered capture compares to it).
+  const lastSentAtRef = useRef(0);
+  // Hourly look budget brake: when the server says the budget is spent, pause
+  // auto captures for a few minutes and say so in the panel.
+  const budgetUntilRef = useRef(0);
+  const [budgetHit, setBudgetHit] = useState(false);
   // Present when running inside the Electron shell (electron/preload.cjs).
   const [desktop] = useState<DesktopBridge | null>(() => getDesktopBridge());
 
@@ -601,14 +609,26 @@ function ScreenPanel({
    * cadence captures: those skip the upload when the frame looks the same as
    * the last one that was sent (the button and the desktop hotkey always send).
    */
-  const sendScreenshot = async (getBlob: () => Promise<Blob>, auto = false) => {
+  /**
+   * Upload a screenshot blob and ask the agent to look at it. `auto` marks
+   * cadence captures: those skip the upload when the frame looks the same as
+   * the last one that was sent (the button and the desktop hotkey always
+   * send). `note` carries "changed" for change-triggered captures.
+   */
+  const sendScreenshot = async (
+    getBlob: () => Promise<Blob>,
+    auto = false,
+    noteArg?: string,
+  ) => {
     if (busyRef.current || !live || pausedRef.current) return;
+    // Budget brake: don't even grab/upload while the hour's looks are spent.
+    if (auto && Date.now() < budgetUntilRef.current) return;
     busyRef.current = true;
     setCapturing(true);
     try {
       const blob = await getBlob();
       const sig = await frameSignature(blob);
-      let note: string | undefined;
+      let note: string | undefined = noteArg;
       if (
         auto &&
         sig &&
@@ -631,16 +651,28 @@ function ScreenPanel({
       if (sig) lastSigRef.current = sig;
       setSkippedSame(false);
       const storageId = await uploadBlob(generateUploadUrl, blob);
-      await look({ sessionId, storageId, ...(note ? { note } : {}) });
+      lastSentAtRef.current = Date.now();
+      const res = await look({
+        sessionId,
+        storageId,
+        ...(note ? { note } : {}),
+      });
+      if (res && res.overBudget) {
+        budgetUntilRef.current = Date.now() + 5 * 60_000;
+        setBudgetHit(true);
+        onToast("这个小时看屏次数到上限了，先歇一会儿");
+      } else if (budgetHit) {
+        setBudgetHit(false);
+      }
     } catch (error) {
-      onToast(`抓拍失败：${errorMessage(error)}`);
+      onToast(`抓屏失败：${errorMessage(error)}`);
     } finally {
       busyRef.current = false;
       setCapturing(false);
     }
   };
 
-  const captureFrame = async (auto = false) => {
+  const captureFrame = async (auto = false, note?: string) => {
     if (busyRef.current || !live) return;
     const video = videoRef.current;
     if (!video || video.videoWidth === 0) {
@@ -648,7 +680,8 @@ function ScreenPanel({
       return;
     }
     await sendScreenshot(async () => {
-      const maxWidth = 1280;
+      // 1024 wide is plenty for the vision model and a third lighter than 1280.
+      const maxWidth = 1024;
       const scale = Math.min(1, maxWidth / video.videoWidth);
       const canvas = document.createElement("canvas");
       canvas.width = Math.round(video.videoWidth * scale);
@@ -657,26 +690,26 @@ function ScreenPanel({
       if (!context) throw new Error("canvas unavailable");
       context.drawImage(video, 0, 0, canvas.width, canvas.height);
       const blob = await new Promise<Blob | null>((resolve) =>
-        canvas.toBlob(resolve, "image/jpeg", 0.8),
+        canvas.toBlob(resolve, "image/jpeg", 0.72),
       );
-      if (!blob) throw new Error("截屏失败");
+      if (!blob) throw new Error("抓帧失败");
       return blob;
-    }, auto);
+    }, auto, note);
   };
 
   /** Electron: grab the primary screen via the main process (no picker). */
-  const captureDesktop = async (auto = false) => {
+  const captureDesktop = async (auto = false, note?: string) => {
     if (!desktop) return;
     await sendScreenshot(async () => {
       const dataUrl = await desktop.capture();
       if (!dataUrl) throw new Error("没有拿到屏幕画面");
       return await dataUrlToBlob(dataUrl);
-    }, auto);
+    }, auto, note);
   };
 
   /** What the 「让它看一眼」 button and the auto cadence do in this shell. */
-  const captureNow = (auto = false) =>
-    desktop ? captureDesktop(auto) : captureFrame(auto);
+  const captureNow = (auto = false, note?: string) =>
+    desktop ? captureDesktop(auto, note) : captureFrame(auto, note);
 
   const captureRef = useRef(captureNow);
   captureRef.current = captureNow;
@@ -702,6 +735,31 @@ function ScreenPanel({
     return () => clearInterval(timer);
   }, [desktop, sharing, live, cadenceSeconds, watchingPaused]);
 
+  // Change-triggered capture (browser share): peek at the video every two
+  // seconds and, when the screen changed noticeably, look right away instead
+  // of waiting for the cadence tick. Quiet screens are never sent twice, so
+  // this skips the "continuous viewing" cost while still noticing events.
+  useEffect(() => {
+    if (!live || cadenceSeconds === 0 || watchingPaused || !sharing) return;
+    const timer = setInterval(() => {
+      if (busyRef.current || pausedRef.current) return;
+      if (Date.now() < budgetUntilRef.current) return;
+      const video = videoRef.current;
+      if (!video || video.videoWidth === 0) return;
+      const sig = peekVideoSignature(video);
+      if (
+        changeTriggered(
+          lastSigRef.current,
+          sig,
+          Date.now() - lastSentAtRef.current,
+        )
+      ) {
+        void captureRef.current(true, "changed");
+      }
+    }, 2000);
+    return () => clearInterval(timer);
+  }, [sharing, live, cadenceSeconds, watchingPaused]);
+
   const startShare = async () => {
     if (!navigator.mediaDevices?.getDisplayMedia) {
       onToast("这个浏览器不支持屏幕共享，换 Chrome / Edge 试试");
@@ -720,6 +778,9 @@ function ScreenPanel({
       setSharing(true);
       lastSigRef.current = null;
       sameSinceRef.current = null;
+      lastSentAtRef.current = 0;
+      budgetUntilRef.current = 0;
+      setBudgetHit(false);
       // Grab the first frame soon after sharing starts so the model has a
       // current screenshot even if the user never presses the button.
       setTimeout(() => void captureRef.current(false), 900);
@@ -740,6 +801,7 @@ function ScreenPanel({
     if (videoRef.current) videoRef.current.srcObject = null;
     lastSigRef.current = null;
     sameSinceRef.current = null;
+    lastSentAtRef.current = 0;
     setSharing(false);
   };
 
@@ -844,6 +906,11 @@ function ScreenPanel({
             </button>
           ))}
         </div>
+        {budgetHit && (
+          <span className="text-[11px] font-medium text-[#b45309]" aria-live="polite">
+            这个小时看屏额度用完了，先歇一会儿
+          </span>
+        )}
         {skippedSame && !capturing && (
           <span className="text-[11px] text-[#9a958a]" aria-live="polite">
             画面没变，这次跳过
