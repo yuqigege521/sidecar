@@ -1,7 +1,8 @@
 // One line in the feed and the screenshot it may point at: focus ring,
 // thumbnail/lightbox, chips (intent, score, tags) and the pointing overlay.
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { type Doc } from "../../convex/_generated/dataModel";
 import { t } from "../lib/i18n";
 import { getDesktopBridge, type DesktopBridge, type FocusBox } from "../lib/desktop";
@@ -35,6 +36,124 @@ export function FocusRing({
     />
   );
 }
+
+/**
+ * A screenshot lightbox in the native top layer. Neither the animated chat
+ * cards nor newly arriving screenshots can cover or clip it.
+ */
+export function ScreenshotDialog({
+  url,
+  focus,
+  text,
+  onClose,
+}: {
+  url: string;
+  focus?: FocusBox;
+  text: string;
+  onClose: () => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const pressedOutside = useRef(false);
+  const supportsModal =
+    typeof HTMLDialogElement !== "undefined" &&
+    typeof HTMLDialogElement.prototype.showModal === "function";
+
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) return;
+    const previousFocus = document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null;
+    if (supportsModal) {
+      // showModal() already lifts the dialog above every card/stacking
+      // context. Don't close it during effect cleanup: React StrictMode can
+      // replay this effect and its queued close event would close the new one.
+      if (!dialog.open) dialog.showModal();
+    } else {
+      // Legacy fallback: escape the card's stacking context and emulate the
+      // top layer. One focusable control makes focus containment trivial.
+      dialog.setAttribute("open", "");
+      dialog.setAttribute("aria-modal", "true");
+      closeRef.current?.focus();
+    }
+    return () => {
+      // React removes the dialog from the document/top layer on unmount.
+      previousFocus?.focus({ preventScroll: true });
+    };
+  }, [supportsModal]);
+
+  const isOutside = (event: React.PointerEvent) => {
+    const box = ref.current?.getBoundingClientRect();
+    if (!box) return false;
+    return event.clientX < box.left || event.clientX > box.right ||
+      event.clientY < box.top || event.clientY > box.bottom;
+  };
+
+  const dialog = (
+    <dialog
+      ref={ref}
+      className="screenshot-dialog m-auto bg-transparent p-4 text-white"
+      aria-label={t("屏幕截图放大")}
+      data-screenshot-lightbox
+      onClose={onClose}
+      closedby="any"
+      onPointerDown={(event) => {
+        // `closedby=any` handles modern browsers; Safari closes with Esc.
+        pressedOutside.current =
+          ("closedBy" in HTMLDialogElement.prototype || !supportsModal) &&
+          isOutside(event);
+      }}
+      onPointerUp={(event) => {
+        if (pressedOutside.current && isOutside(event)) ref.current?.close();
+        pressedOutside.current = false;
+      }}
+      onKeyDown={(event) => {
+        if (!supportsModal && event.key === "Tab") {
+          event.preventDefault();
+          closeRef.current?.focus();
+        }
+      }}
+    >
+      <figure className="flex max-h-full max-w-full flex-col items-center gap-3">
+        <div className="relative">
+          <img
+            src={url}
+            alt={t("当时的屏幕（放大）")}
+            className="max-h-[82vh] max-w-[92vw] rounded-2xl border border-white/20 object-contain shadow-2xl"
+          />
+          {focus && <FocusRing focus={focus} className="border-[5px]" />}
+        </div>
+        {focus && (
+          <figcaption className="max-w-[92vw] rounded-full bg-black/65 px-4 py-1.5 text-center text-sm text-white">
+            {text}
+          </figcaption>
+        )}
+      </figure>
+      <form
+        method="dialog"
+        onSubmit={(event) => {
+          // Native form/dialog closes itself; emulate it on older browsers.
+          event.preventDefault();
+          ref.current?.close();
+        }}
+      >
+        <button
+          ref={closeRef}
+          type="submit"
+          autoFocus
+          className="absolute right-5 top-5 grid h-9 w-9 place-items-center rounded-full bg-white/90 text-[#101114]"
+          aria-label={t("关闭")}
+        >
+          <CloseIcon size={16} />
+        </button>
+      </form>
+    </dialog>
+  );
+  if (supportsModal || typeof document === "undefined") return dialog;
+  return createPortal(dialog, document.body);
+}
+
 
 /**
  * A screenshot attached to a remark. Shows the box the remark points at, can
@@ -82,37 +201,12 @@ export function RemarkShot({
         )}
       </span>
       {zoom && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#101114]/75 p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label={t("屏幕截图放大")}
-          onClick={() => setZoom(false)}
-        >
-          <div className="flex max-h-full max-w-full flex-col items-center gap-3">
-            <div className="relative">
-              <img
-                src={url}
-                alt={t("当时的屏幕（放大）")}
-                className="max-h-[82vh] max-w-[92vw] rounded-2xl border border-white/20 object-contain shadow-2xl"
-              />
-              {focus && <FocusRing focus={focus} className="border-[5px]" />}
-            </div>
-            {focus && (
-              <p className="max-w-[92vw] rounded-full bg-black/65 px-4 py-1.5 text-center text-sm text-white">
-                {text}
-              </p>
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={() => setZoom(false)}
-            className="absolute right-5 top-5 grid h-9 w-9 place-items-center rounded-full bg-white/90 text-[#101114]"
-            aria-label={t("关闭")}
-          >
-            <CloseIcon size={16} />
-          </button>
-        </div>
+        <ScreenshotDialog
+          url={url}
+          focus={focus}
+          text={text}
+          onClose={() => setZoom(false)}
+        />
       )}
     </>
   );

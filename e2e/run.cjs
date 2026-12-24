@@ -32,6 +32,7 @@ const option = (name, fallback) => {
 };
 const TARGET = option("--url", LIVE_URL);
 const WITH_DEVICE = flag("--device");
+const WITH_SCREENSHOT_DIALOG = flag("--lightbox");
 const KEEP = flag("--keep");
 const HEADED = flag("--headed");
 
@@ -83,7 +84,7 @@ async function launch(withFakeAudio = false) {
 /** Collect console errors / uncaught page errors for a page. */
 function watchErrors(page) {
   const errors = [];
-  page.on("pageerror", (e) => errors.push("pageerror: " + e.message));
+  page.on("pageerror", (e) => errors.push("pageerror: " + (e.stack || e.message)));
   page.on("console", (m) => {
     if (m.type() === "error") errors.push(m.text().slice(0, 200));
   });
@@ -206,6 +207,39 @@ async function installStreamingMock(page) {
   });
 }
 
+async function installCaptureMock(page) {
+  // Use a real canvas-backed MediaStream: no OS permission prompt, but the
+  // actual video element / frame capture code in ScreenPanel still runs.
+  await page.evaluate(() => {
+    window.__displayRequests = [];
+    navigator.mediaDevices.getDisplayMedia = async (options) => {
+      window.__displayRequests.push(options);
+      const canvas = document.createElement("canvas");
+      canvas.width = 1280;
+      canvas.height = 720;
+      const context = canvas.getContext("2d");
+      context.fillStyle = "#172554";
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.fillStyle = "#22c55e";
+      context.fillRect(640, 360, 640, 360);
+      context.fillStyle = "white";
+      context.font = "48px sans-serif";
+      context.fillText("DESKTOP TEST", 60, 120);
+      const stream = canvas.captureStream(2);
+      const track = stream.getVideoTracks()[0];
+      const nativeSettings = track.getSettings.bind(track);
+      track.getSettings = () => ({
+        ...nativeSettings(),
+        displaySurface: "monitor",
+        width: 1280,
+        height: 720,
+      });
+      window.__captureTrack = track;
+      return stream;
+    };
+  });
+}
+
 async function startDevServer() {
   const envFile = path.join(ROOT, ".env.devicemode.local");
   // An empty VITE_WORKOS_CLIENT_ID switches the app to device-mode sign-in.
@@ -258,6 +292,88 @@ async function startDevServer() {
   }
   cleanup();
   throw new Error("vite dev server did not come up on 127.0.0.1:5173");
+}
+
+async function checkLiveScreenshotDialog(page, deviceId) {
+  if (!deviceId.startsWith("e2e-")) throw new Error("dialog test requires a throwaway user");
+  const live = require("../scripts/live-checks/lib.cjs");
+  const user = await live.client.query(live.fn("users:getByDevice"), { deviceId });
+  const sessions = await live.client.query(live.fn("sidecar:listSessions"), { userId: user._id });
+  const sessionId = sessions[sessions.length - 1]?._id;
+  if (!sessionId) return check("screenshot dialog has a test session", false);
+  const addFrame = async (file, text) => {
+    const storageId = await live.upload(file);
+    const snap = live.run("snapshots:recordSnapshot", { sessionId, storageId });
+    const snapshotId = snap.ok ? JSON.parse(snap.out) : null;
+    const remark = live.run("remarks:addAgentRemark", {
+      sessionId,
+      kind: "remark",
+      text,
+      snapshotId,
+      focus: { x: 0.2, y: 0.3, w: 0.3, h: 0.2 },
+    });
+    return snap.ok && remark.ok;
+  };
+  check("first screenshot fixture attached", await addFrame("fake-game.jpg", "e2e frame one"));
+  let found = false;
+  for (let i = 0; i < 30; i++) {
+    const clicked = await page.evaluate(() => {
+      const buttons = [...document.querySelectorAll('button[aria-label="放大这张屏幕截图"]')];
+      const button = buttons[buttons.length - 1];
+      if (button) button.click();
+      return Boolean(button);
+    });
+    if (clicked) { found = true; break; }
+    await sleep(400);
+  }
+  if (!found) return check("screenshot opens a top-layer dialog", false);
+  let nativeOpen = false;
+  for (let i = 0; i < 60; i++) {
+    nativeOpen = await page.evaluate(() => {
+      const dialog = document.querySelector("[data-screenshot-lightbox]");
+      return Boolean(dialog?.open && dialog.matches(":modal"));
+    });
+    if (nativeOpen) break;
+    await sleep(250);
+  }
+  const first = await page.evaluate(() => {
+    const dialog = document.querySelector("[data-screenshot-lightbox]");
+    const rect = dialog?.getBoundingClientRect();
+    return {
+      modal: Boolean(dialog?.matches(":modal")),
+      open: Boolean(dialog?.open),
+      src: dialog?.querySelector("img")?.src,
+      centerX: rect ? rect.left + rect.width / 2 : 0,
+      centerY: rect ? rect.top + rect.height / 2 : 0,
+      visible: Boolean(rect && rect.width > 0 && rect.height > 0 && getComputedStyle(dialog).display !== "none"),
+      width: innerWidth,
+      height: innerHeight,
+    };
+  });
+  check(
+    "screenshot opens in the real native top layer",
+    found && first.open && first.modal && first.visible && Boolean(first.src),
+    JSON.stringify(first),
+  );
+  check(
+    "dialog is centered in the viewport, not clipped by its chat card",
+    Math.abs(first.centerX - first.width / 2) < 40 && Math.abs(first.centerY - first.height / 2) < 60,
+    JSON.stringify(first),
+  );
+  check("second screenshot arrives while the first is open", await addFrame("fake-dialog.jpg", "e2e frame two, live"));
+  await sleep(2000);
+  const afterLive = await page.evaluate(() => ({
+    count: document.querySelectorAll("[data-screenshot-lightbox][open]").length,
+    src: document.querySelector("[data-screenshot-lightbox] img")?.src,
+  }));
+  check("an arriving screenshot cannot cover or stack the open image", afterLive.count === 1, JSON.stringify(afterLive));
+  check("the open frame stays stable as newer messages arrive", afterLive.src === first.src);
+  await page.screenshot({ path: path.join(OUT_DIR, "screenshot-lightbox.png") });
+  await page.keyboard.press("Escape");
+  await sleep(600);
+  check("the screenshot dialog closes cleanly", (await page.evaluate(() =>
+    document.querySelectorAll("[data-screenshot-lightbox][open]").length,
+  )) === 0);
 }
 
 async function checkDeviceFlow() {
@@ -394,6 +510,30 @@ async function checkDeviceFlow() {
       check("agent replied to the message", replied);
     }
     await page.screenshot({ path: path.join(OUT_DIR, "device-chat.png") });
+
+    // Full-screen selection with a real canvas-backed capture stream. This
+    // exercises the browser options as well as video metadata/canvas capture.
+    await installCaptureMock(page);
+    const shared = await clickButtonText(page, "共享整个屏幕");
+    let preview = "";
+    for (let i = 0; i < 24; i++) {
+      await sleep(500);
+      preview = await page.evaluate(() => document.querySelector("video")?.parentElement?.innerText || "");
+      if (preview.includes("1280×720")) break;
+    }
+    const requested = await page.evaluate(() => window.__displayRequests[0] || null);
+    check(
+      "full-screen picker requests monitor capture",
+      shared && requested?.video?.displaySurface === "monitor" && requested.selfBrowserSurface === "exclude" && requested.surfaceSwitching === "exclude",
+      JSON.stringify(requested),
+    );
+    check(
+      "panel shows the actual source and native dimensions",
+      preview.includes("整个屏幕") && preview.includes("1280×720"),
+      preview,
+    );
+    await clickButtonText(page, "停止共享");
+    if (WITH_SCREENSHOT_DIALOG) await checkLiveScreenshotDialog(page, deviceId);
 
     // Clean up: go back to the landing page and delete the test conversation
     // (two-step delete in “最近的对话”) so the deployment isn't left with it.

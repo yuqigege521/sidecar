@@ -15,6 +15,12 @@ import {
   stuckRecheckDue,
 } from "../lib/frames";
 import { dataUrlToBlob, getDesktopBridge, type DesktopBridge } from "../lib/desktop";
+import {
+  isCaptureOptionsUnsupported,
+  readCaptureTrack,
+  screenShareOptions,
+  type CaptureTrackInfo,
+} from "../lib/screenShare";
 import { CADENCES } from "./personas";
 import { errorMessage, uploadBlob } from "./common";
 
@@ -33,12 +39,19 @@ export function ScreenPanel({
   const streamRef = useRef<MediaStream | null>(null);
   const busyRef = useRef(false);
   const [sharing, setSharing] = useState(false);
+  const [sourceInfo, setSourceInfo] = useState<CaptureTrackInfo>({
+    surface: "unknown",
+    width: 0,
+    height: 0,
+  });
   const [cadenceIndex, setCadenceIndex] = useState<number>(2);
   const [capturing, setCapturing] = useState(false);
   // Privacy switch: stop every capture (button, cadence, desktop hotkey).
   const [watchingPaused, setWatchingPaused] = useState(false);
   const pausedRef = useRef(false);
-  pausedRef.current = watchingPaused;
+  useEffect(() => {
+    pausedRef.current = watchingPaused;
+  }, [watchingPaused]);
   // Signature of the last frame that was sent: auto-cadence captures skip the
   // upload when the screen looks the same (nothing changed → nothing to see).
   const lastSigRef = useRef<string | null>(null);
@@ -59,6 +72,14 @@ export function ScreenPanel({
       streamRef.current?.getTracks().forEach((track) => track.stop());
     };
   }, []);
+
+  const sourceLabel = {
+    monitor: t("整个屏幕"),
+    window: t("某个窗口"),
+    browser: t("浏览器标签页"),
+    application: t("某个应用"),
+    unknown: t("由你选择的范围"),
+  }[sourceInfo.surface];
 
   /**
    * Upload a screenshot blob and ask the agent to look at it. `auto` marks
@@ -168,7 +189,10 @@ export function ScreenPanel({
     desktop ? captureDesktop(auto, note) : captureFrame(auto, note);
 
   const captureRef = useRef(captureNow);
-  captureRef.current = captureNow;
+  useEffect(() => {
+    // Keep timer callbacks fresh without reset/replacing the timers themselves.
+    captureRef.current = captureNow;
+  });
 
   // Global hotkey / tray captures pushed from the Electron main process.
   useEffect(() => {
@@ -216,16 +240,27 @@ export function ScreenPanel({
     return () => clearInterval(timer);
   }, [sharing, live, cadenceSeconds, watchingPaused]);
 
-  const startShare = async () => {
+  const startShare = async (monitor: boolean) => {
     if (!navigator.mediaDevices?.getDisplayMedia) {
       onToast(t("这个浏览器不支持屏幕共享，换 Chrome / Edge 试试"));
       return;
     }
     try {
-      const stream = await navigator.mediaDevices.getDisplayMedia({
-        video: { frameRate: 2 },
-        audio: false,
-      });
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getDisplayMedia(
+          screenShareOptions(monitor),
+        );
+      } catch (error) {
+        // Older browsers can use the conventional picker, but a denied
+        // permission prompt must never be reopened as a second attempt.
+        if (!isCaptureOptionsUnsupported(error)) throw error;
+        stream = await navigator.mediaDevices.getDisplayMedia({
+          video: { frameRate: 2 },
+          audio: false,
+        });
+        onToast(t("这个浏览器不支持限定整屏，请在系统选择器中确认选的是「整个屏幕」"));
+      }
       streamRef.current = stream;
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
@@ -241,6 +276,7 @@ export function ScreenPanel({
       // current screenshot even if the user never presses the button.
       setTimeout(() => void captureRef.current(false), 900);
       const track = stream.getVideoTracks()[0];
+      if (track) setSourceInfo(readCaptureTrack(track));
       track?.addEventListener("ended", () => {
         streamRef.current?.getTracks().forEach((t) => t.stop());
         streamRef.current = null;
@@ -258,6 +294,7 @@ export function ScreenPanel({
     lastSigRef.current = null;
     sameSinceRef.current = null;
     lastSentAtRef.current = 0;
+    setSourceInfo({ surface: "unknown", width: 0, height: 0 });
     setSharing(false);
   };
 
@@ -286,13 +323,25 @@ export function ScreenPanel({
             {t("停止共享")}
           </button>
         ) : (
-          <button
-            onClick={startShare}
-            disabled={!live}
-            className="btn-dark shrink-0 whitespace-nowrap px-4 py-2 text-xs"
-          >
-            {t("选择屏幕")}
-          </button>
+          <div className="flex shrink-0 flex-wrap justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => void startShare(true)}
+              disabled={!live}
+              className="btn-dark whitespace-nowrap px-4 py-2 text-xs"
+            >
+              {t("共享整个屏幕")}
+            </button>
+            <button
+              type="button"
+              onClick={() => void startShare(false)}
+              disabled={!live}
+              className="btn-line whitespace-nowrap px-3 py-1.5 text-xs"
+              title={t("只想让它看某一个应用时选这个")}
+            >
+              {t("选择窗口")}
+            </button>
+          </div>
         )}
       </div>
       <div className="relative mt-4 aspect-video w-full overflow-hidden rounded-2xl border border-[#e3ddd2] bg-[#faf8f4]">
@@ -301,8 +350,23 @@ export function ScreenPanel({
           muted
           playsInline
           autoPlay
+          onLoadedMetadata={(event) => {
+            // Read the platform event before scheduling the state updater.
+            // React may clear currentTarget before the updater is evaluated.
+            const width = event.currentTarget.videoWidth;
+            const height = event.currentTarget.videoHeight;
+            setSourceInfo((current) => ({ ...current, width, height }));
+          }}
           className={`h-full w-full object-contain ${sharing ? "" : "hidden"}`}
         />
+        {sharing && (
+          <span className="mono absolute bottom-2 right-2 max-w-[95%] rounded-full bg-[#101114]/85 px-2.5 py-1 text-[10px] text-white">
+            {sourceLabel}
+            {sourceInfo.width > 0 && sourceInfo.height > 0
+              ? ` · ${sourceInfo.width}×${sourceInfo.height}`
+              : ""}
+          </span>
+        )}
         {sharing && !watchingPaused && (
           <span className="absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-full bg-[#101114]/85 px-2.5 py-1 text-[10px] font-semibold text-white">
             <span className="anim-breathe h-1.5 w-1.5 rounded-full bg-rose-400" />
@@ -327,11 +391,24 @@ export function ScreenPanel({
             <p className="max-w-xs text-[11px] leading-relaxed text-[#8a867c]">
               {desktop
                 ? t("点「让它看一眼」，或按 Ctrl+Shift+Space（托盘菜单也行）— 会直接抓主屏发给搭子")
-                : t("点右上角「选择屏幕」，选整个屏幕、某个窗口或标签页；共享后会立刻抓第一帧")}
+                : t("优先选「共享整个屏幕」；只想看一个应用时再选「选择窗口」。共享后会立刻抓第一帧")}
             </p>
           </div>
         )}
       </div>
+      {sharing && !desktop && (
+        <p
+          className={`mt-2 text-[11px] leading-relaxed ${
+            sourceInfo.surface === "monitor" ? "text-[#7c8088]" : "text-[#b45309]"
+          }`}
+        >
+          {sourceInfo.surface === "monitor"
+            ? t("整屏包含所有可见窗口，也包括这个网页；切到游戏后它才会看到游戏，被挡住的画面读不到。")
+            : sourceInfo.surface === "unknown"
+              ? t("浏览器没有报告实际范围；如果想看全部桌面，请确认系统选择器里选的是「整个屏幕」。")
+              : t("当前共享的是「{0}」，看不到其它程序；想让它看桌面，请停止后选「共享整个屏幕」。", sourceLabel)}
+        </p>
+      )}
       <div className="mt-4 flex flex-wrap items-center gap-2">
         <button
           onClick={() => void captureNow()}

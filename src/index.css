@@ -410,6 +410,35 @@
   }
 }
 
+/* ---------- screen-sharing + top-layer screenshot lightbox ---------- */
+
+.screenshot-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  max-width: calc(100vw - 2rem);
+  max-height: calc(100dvh - 2rem);
+  border: 0;
+  overflow: auto;
+}
+
+dialog:modal {
+  /* Keep scroll gestures within the open image, not the feed behind it. */
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  background: rgba(16, 17, 20, 0.78);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.screenshot-dialog:not(:modal) {
+  /* Only the old-browser fallback: native modals use the top layer instead. */
+  z-index: 100;
+  box-shadow: 0 0 0 100vmax rgba(16, 17, 20, 0.78);
+}
+
 /* ---------- keyframes ---------- */
 
 @keyframes rise {

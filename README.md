@@ -20,6 +20,10 @@ Built for **Build Break** (https://buildbreak.sh) with **Convex**, **AssemblyAI*
 | --- |
 | ![profile usage](docs/screenshots/profile-usage.png) |
 
+| Screenshot lightbox: independent top layer |
+| --- |
+| ![screenshot lightbox after another frame arrived](docs/screenshots/lightbox.png) |
+
 | English landing | English sign-in gate |
 | --- | --- |
 | ![landing en](docs/screenshots/landing-en.png) | ![gate en](docs/screenshots/gate-en.png) |
@@ -50,6 +54,8 @@ Built for **Build Break** (https://buildbreak.sh) with **Convex**, **AssemblyAI*
 - **i18n (中文 / English)** — the header has a language toggle (`中文` / `EN`, `src/lib/i18n.ts` `LanguageToggle` in `src/App.tsx`). Chinese source text doubles as the dictionary key: `t("老友")` returns `老友` in zh and `Buddy` in en, with `{0}` / `{1}` placeholder slots; a missing English entry falls back to Chinese so a gap can never break the UI. Switching stores the choice in `localStorage` (`sidecar_lang`), calls `users.setLang` so the user row carries `lang`, updates `<html lang>` and reloads once so module-level labels (personas, voice catalog, cadence labels) are re-evaluated. Formatting follows the language (`toLocaleString(langTag())`, `document.title`), and known server error phrases are rewritten for English (`localizeServerError`: “操作太频繁了，5 秒后再试” → “Too fast — try again in 5s”). On the server, `convex/lang.ts` `withLanguage()` appends an English-reply directive to the persona prompts when the user's `lang` is `en` (chat, screen looks, proactive check-ins, follow-ups, recaps), so **its spoken replies follow the interface language too** — memories stay in whatever language they were extracted in. ~320 dictionary entries cover every visible string. **The voice follows the language as well**: `ttsVoiceFor(lang, prefs)` (`src/lib/voice.ts`) sends `language: "english"` with an English-native voice when the UI is English (Selena by default; a Chinese-only saved choice is swapped for it), and the saved voice + its text language in Chinese; the browser-voice fallback and the VoicePicker list follow the language too. **The Electron shell follows it too**: `electron/shell-i18n.cjs` holds the tray menu / tooltip / notification / window-title strings in zh and en, and the renderer reports its language over IPC (`sidecarDesktop.setLang(lang)` → `sidecar:lang`), after which the main process rebuilds the tray menu and tooltip.
 - **个人中心 · 用量** — the header's “个人中心” pill (or the avatar) opens a personal page: account line (WorkOS account or device mode, joined date, timezone) and usage from the `usageEvents` table — estimated model cost + LLM calls + input/output tokens for the last hour / today (the local day) / last 7 days, the hourly screen-look budget (`looksLastHour` / 120), a per-kind breakdown for the week (聊天回复 / 看屏幕 / 主动搭话 / 开场白 / 收尾小结 / 语音朗读 / 语音识别 / 联网搜索) and the 12 most recent calls. One row per billable call is written by the LLM call sites (`convex/usageTrack.ts` `trackUsage`), `tts.speak` (only non-cached syntheses, by characters), `voice.streamingToken` / `voice.listen` (STT) and web searches; the OpenAI-compatible provider runs with `includeUsage: true` so streamed replies report tokens too. Cost is an estimate from the token pricing in `convex/usageMath.ts` (`LLM_PRICING`); AssemblyAI / Firecrawl usage is counted, not priced. Only the owner of the row can read `usage.summary`; events older than 90 days are purged daily (`cleanup.purgeOldUsage`). The UI is Chinese-only (not i18n'd).
 - **主页演示** — the home page (and the sign-in gate) shows a scripted evening: a game on screen, the friend noticing it, a proactive check-in about an exam it remembered, and a web-backed answer. It is built from the same bubbles and chips as the real feed, replays in order when it scrolls into view, and has a “再看一遍” button (`src/App.tsx` DemoShowcase).
+
+- **🔎 准确的共享范围 + 独立大图** — “共享整个屏幕” requests `displaySurface: "monitor"`, excludes the current tab and the native switch-to-tab control; “选择窗口” still allows one app. The actual track's `displaySurface` and native resolution are shown in the preview (`src/lib/screenShare.ts`), with a clear distinction between a monitor/whole desktop and a browser tab/window; unsupported constraint options fall back to the regular picker without reopening a denied permission prompt. Whole-screen capture includes every **visible** window, Sidecar itself included, and cannot see through an overlapping window — switch to the game (or share just that window). Enlarged screenshots use a **native `<dialog>` in the browser's top layer** (`ScreenshotDialog`), not a fixed div inside a transformed chat card, so a live incoming screenshot cannot overlap or cover the open one. It has Esc/light-dismiss (with a pointer fallback), native focus return, a visible close button, a body-portal + minimal-focus fallback, and contained backdrop scrolling.
 
 ## Stack
 
@@ -145,6 +151,7 @@ src/
     i18n.ts            t(), zh/en dictionary, server-error localization (unit tested)
     speak.ts           sentence splitting + sentencePrefix for streaming speech (unit tested)
     echo.ts            self-echo detection for open-mic voice chat (unit tested)
+    screenShare.ts     actual capture source + monitor picker options (unit tested)
     utterance.ts       short-pause turn aggregation + lone-filler filtering (unit tested)
     frames.ts          screen fingerprint / change trigger / stuck recheck (unit tested)
     audio.ts           mic audio downsampling to 16 kHz PCM (unit tested)
@@ -157,8 +164,8 @@ electron/
   overlay-preload.cjs  exposes the pointer:show channel to overlay.html
   shell-i18n.cjs     tray / notification / title strings in zh and en
 e2e/
-  run.cjs            headless-Chrome checks: gate/i18n plus voice pause aggregation,
-                     filler rejection and the device conversation flow
+  run.cjs            headless-Chrome checks: gate/i18n, voice pause aggregation,
+                     monitor capture and the --lightbox arriving-frame modal regression
 scripts/
   publish-site.mjs   upload dist/ to Convex storage so the live URL updates
   live-checks/       checks against the deployed backend (npm run verify:live / verify:live:all):
@@ -254,6 +261,8 @@ npm run e2e:full     # + device-mode flow on a local vite server (nickname sign-
 ```
 
 - `e2e/run.cjs` — `--url <url>` targets another deployment, `--keep` keeps screenshots in `e2e/.out` (gitignored), `--headed` shows the browser. `e2e:full` spends a few model tokens on the reply it waits for and leaves an “E2E” device user with one conversation in the deployment (delete it from the app if you care).
+
+- `npm run e2e:lightbox` adds two deterministic snapshots through the live backend, opens one, then inserts the other while it is open and verifies a single centered native dialog. It needs `CONVEX_DEPLOY_KEY`, runs against a generated throwaway device user and deletes the conversation.
 
 Live checks against the deployed backend (need `CONVEX_DEPLOY_KEY` and network; they create a throwaway device user and delete their sessions):
 

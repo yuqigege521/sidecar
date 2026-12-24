@@ -14,6 +14,7 @@
     "test:watch": "vitest",
     "e2e": "node e2e/run.cjs",
     "e2e:full": "node e2e/run.cjs --device",
+    "e2e:lightbox": "node e2e/run.cjs --device --lightbox",
     "verify:live": "node scripts/live-checks/check-chat-and-usage.cjs && node scripts/live-checks/check-look-and-memory.cjs",
     "verify:live:all": "node scripts/live-checks/check-chat-and-usage.cjs && node scripts/live-checks/check-look-and-memory.cjs && node scripts/live-checks/check-gamechat-tick.cjs",
     "electron": "electron .",
