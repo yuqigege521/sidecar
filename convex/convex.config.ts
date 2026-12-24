@@ -1,6 +1,5 @@
 import { defineApp } from "convex/server";
 import { v } from "convex/values";
-import agent from "@convex-dev/agent/convex.config";
 import rateLimiter from "@convex-dev/rate-limiter/convex.config.js";
 
 // Environment variables this app expects. Values are set on the deployment
@@ -22,7 +21,6 @@ const app = defineApp({
   },
 });
 
-app.use(agent);
 app.use(rateLimiter);
 
 export default app;

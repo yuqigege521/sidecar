@@ -35,7 +35,7 @@ async function gatherMemoryLines(
   let localLines: string[] = [];
   try {
     const local: Array<{ text: string }> = await ctx.runQuery(
-      internal.sidecar.listMemoriesInternal,
+      internal.memories.listMemoriesInternal,
       { userId, limit: 24 },
     );
     localLines = local.map((item) => item.text);
@@ -114,7 +114,7 @@ async function latestActivity(
   sessionId: Id<"sessions">,
 ): Promise<string | null> {
   try {
-    return await ctx.runQuery(internal.sidecar.latestActivityInternal, {
+    return await ctx.runQuery(internal.snapshots.latestActivityInternal, {
       sessionId,
     });
   } catch {
@@ -129,7 +129,7 @@ async function recentChat(
 ): Promise<string[]> {
   try {
     const remarks: Array<{ role: string; text: string }> = await ctx.runQuery(
-      internal.sidecar.listRemarksInternal,
+      internal.remarks.listRemarksInternal,
       { sessionId, limit: 12 },
     );
     return recentChatLines(remarks);
@@ -259,19 +259,19 @@ export const deliverTopic = internalAction({
       });
       return;
     }
-    const topic = await ctx.runQuery(internal.sidecar.getTopicInternal, {
+    const topic = await ctx.runQuery(internal.topics.getTopicInternal, {
       topicId: args.topicId,
     });
     if (!topic || topic.status !== "pending") return;
     if (user.proactiveEnabled === false) {
-      await ctx.runMutation(internal.sidecar.setTopicStatus, {
+      await ctx.runMutation(internal.topics.setTopicStatus, {
         topicId: args.topicId,
         status: "dismissed",
       });
       return;
     }
     const session = await ctx.runQuery(
-      internal.sidecar.getLatestLiveSessionInternal,
+      internal.sessions.getLatestLiveSessionInternal,
       { userId: args.userId },
     );
     if (!session) return;
@@ -306,13 +306,13 @@ export const deliverTopic = internalAction({
         .replace(/^["“]|["”]$/g, "")
         .trim();
       if (!cleaned) return;
-      await ctx.runMutation(internal.sidecar.addAgentRemark, {
+      await ctx.runMutation(internal.remarks.addAgentRemark, {
         sessionId: session._id,
         kind: "proactive",
         text: cleaned,
         tags: ["主动"],
       });
-      await ctx.runMutation(internal.sidecar.setTopicStatus, {
+      await ctx.runMutation(internal.topics.setTopicStatus, {
         topicId: args.topicId,
         status: "used",
       });
@@ -334,7 +334,7 @@ export const deliverTopic = internalAction({
 export const suggestNow = action({
   args: { sessionId: v.id("sessions") },
   handler: async (ctx, args): Promise<{ text: string }> => {
-    const session = await ctx.runQuery(internal.sidecar.getSessionInternal, {
+    const session = await ctx.runQuery(internal.sessions.getSessionInternal, {
       sessionId: args.sessionId,
     });
     if (!session) throw new Error("找不到这场会话");
@@ -361,7 +361,7 @@ export const suggestNow = action({
         lang: userRow?.lang,
         model: getChatModel(),
       });
-      await ctx.runMutation(internal.sidecar.addAgentRemark, {
+      await ctx.runMutation(internal.remarks.addAgentRemark, {
         sessionId: args.sessionId,
         kind: "proactive",
         text: result.text,
@@ -400,25 +400,25 @@ export const gameChatTick = internalAction({
       // Don't pile onto a recent proactive line.
       if (user.lastProactiveAt && now - user.lastProactiveAt < 8 * 60_000) continue;
       const session = await ctx.runQuery(
-        internal.sidecar.getLatestLiveSessionInternal,
+        internal.sessions.getLatestLiveSessionInternal,
         { userId: user._id },
       );
       if (!session) continue;
       // They must be actively doing something on screen (fresh activity label).
       const info: { activity: string; takenAt: number } | null =
-        await ctx.runQuery(internal.sidecar.latestActivityInfoInternal, {
+        await ctx.runQuery(internal.snapshots.latestActivityInfoInternal, {
           sessionId: session._id,
         });
       if (!info || now - info.takenAt > 8 * 60_000) continue;
       // Not in the middle of a conversation.
       const lastUser = await ctx.runQuery(
-        internal.sidecar.lastUserRemarkAtInternal,
+        internal.remarks.lastUserRemarkAtInternal,
         { sessionId: session._id },
       );
       if (lastUser && now - lastUser < 3 * 60_000) continue;
       // The friend itself hasn't spoken for a while.
       const lastAgent = await ctx.runQuery(
-        internal.sidecar.lastAgentRemarkAtInternal,
+        internal.remarks.lastAgentRemarkAtInternal,
         { sessionId: session._id },
       );
       if (lastAgent && now - lastAgent < 12 * 60_000) continue;
@@ -436,7 +436,7 @@ export const gameChatTick = internalAction({
           lang: user.lang,
           model: getChatModel(),
         });
-        await ctx.runMutation(internal.sidecar.addAgentRemark, {
+        await ctx.runMutation(internal.remarks.addAgentRemark, {
           sessionId: session._id,
           kind: "proactive",
           text: result.text,
@@ -479,13 +479,13 @@ export const tick = internalAction({
       // Give brand-new users a few minutes to settle in before speaking first.
       if (!user.lastProactiveAt && now - user.createdAt < 5 * 60_000) continue;
       const session = await ctx.runQuery(
-        internal.sidecar.getLatestLiveSessionInternal,
+        internal.sessions.getLatestLiveSessionInternal,
         { userId: user._id },
       );
       if (!session) continue;
       // Don't butt in while the user is in the middle of a conversation.
       const lastUser = await ctx.runQuery(
-        internal.sidecar.lastUserRemarkAtInternal,
+        internal.remarks.lastUserRemarkAtInternal,
         { sessionId: session._id },
       );
       if (lastUser && now - lastUser < 3 * 60_000) continue;
@@ -505,7 +505,7 @@ export const tick = internalAction({
           lang: user.lang,
           model: getChatModel(),
         });
-        await ctx.runMutation(internal.sidecar.addAgentRemark, {
+        await ctx.runMutation(internal.remarks.addAgentRemark, {
           sessionId: session._id,
           kind: "proactive",
           text: result.text,

@@ -56,7 +56,7 @@ Built for **Build Break** (https://buildbreak.sh) with **Convex**, **AssemblyAI*
 | Piece | Where |
 | --- | --- |
 | Backend: database, queries, mutations, actions, file storage, scheduler, cron, HTTP actions | **Convex** (`convex/`) |
-| Agent threads + conversation history | `@convex-dev/agent` (`convex/ai.ts`) |
+| Conversation history | the `remarks` table is the single source of truth — every model call gets the recent remarks + memory directly (no agent component) |
 | Rate limits on paid endpoints | `@convex-dev/rate-limiter` (`convex/rates.ts`) |
 | Realtime speech-to-text (streaming WS + one-shot) | **AssemblyAI** (`convex/voice.ts`, `src/App.tsx`) |
 | Text-to-speech spoken replies (cached) | **AssemblyAI TTS** (`convex/tts.ts`, `convex/ttsStore.ts`) + browser speech synthesis fallback |
@@ -70,49 +70,95 @@ Built for **Build Break** (https://buildbreak.sh) with **Convex**, **AssemblyAI*
 
 ### Convex features used
 
-schema, tables, indexes, queries, mutations, actions, HTTP actions, file storage, scheduled functions (`ctx.scheduler`), crons, full-text search (`remarks.search_text`), realtime queries (`useQuery`), and the agent component.
+schema, tables, indexes, queries, mutations, actions, HTTP actions, file storage, scheduled functions (`ctx.scheduler`), crons, realtime queries (`useQuery`), and the rate-limiter component. Search over what was said is a plain substring scan (`findRemarks` / `searchAllRemarks`) — Convex's full-text search index didn't match Chinese sub-terms.
 
 ## Repository layout
 
 ```
 convex/
-  schema.ts          users, sessions, snapshots, remarks, memories, topics, siteFiles
-  users.ts           device-based sign-in, proactive settings
-  sidecar.ts         sessions, uploads, remarks, memories, topics, activity, search
+  schema.ts          users, sessions, snapshots, remarks, memories, topics, siteFiles,
+                     ttsClips, usageEvents, errorEvents
+  sessions.ts        session lifecycle (start / ensure / end), persona + title, deleteSession,
+                     clearMyData, session lists
+  remarks.ts         the conversation log (add / update / delete remarks), regenerateLastReply,
+                     latestRemark, listRemarks, substring search (findRemarks / searchAllRemarks)
+  snapshots.ts       screenshots, activity labels, the per-hour look count, listSnapshots
+  memories.ts        memories from chat or by hand: save / list / edit / forget
+  topics.ts          follow-up topics queued for the proactive cron
+  sidecar.ts         the two public entry actions (look, ask) + re-exports of the five
+                     modules above (keeps api.sidecar.* stable)
   ai.ts              personas; greet / reactToSnapshot / replyToUser / summarizeSession
+  proactive.ts       topic generation, follow-up delivery, idle game chat, cron tick
   web.ts             Firecrawl search action
   supermemory.ts     Supermemory profile / remember / search / forget actions
   memoryText.ts      pure helpers merging memory + semantic hits (unit tested)
   memorySync.ts      after an edit: forget old wording in Supermemory, store the new one
-  proactive.ts       topic generation, follow-up delivery, cron tick
-  crons.ts           proactive check-ins every 30 minutes + hourly screenshot purge
-  cleanup.ts         delete screenshots older than the retention window (24 h)
+  lang.ts            English-reply directive for the model when the user's lang is en
+  crons.ts           proactive (30 min) + game chat (5 min) + hourly screenshot purge +
+                     daily usage / error purge
+  cleanup.ts         purge old screenshots (24 h), usage rows (90 d), error rows (30 d)
   quiet.ts           quiet-hours pure helpers (local time, window, ms until end)
   voice.ts           AssemblyAI streaming token + one-shot transcription
   tts.ts             AssemblyAI text-to-speech action (voice/language, wav, cached)
   ttsStore.ts        ttsClips cache table helpers
+  usage.ts           usageEvents record + owner-only summary + look spend
+  usageMath.ts       pure pricing / window helpers for the usage page (unit tested)
+  usageTrack.ts      books LLM / TTS / STT tokens from the actions
+  lookBudget.ts      screen-look budget constants (120 looks + $0.30 estimated per hour)
+  errors.ts          client error reports + server error log (owner-only recent)
+  errorTrack.ts      books failures from the actions' catch blocks
   parse.ts           tolerant parsing of model JSON output incl. focus boxes + streaming helpers (unit tested)
   auth.config.ts     WorkOS AuthKit JWT validation
-  users.ts           sign-in (WorkOS identity or device nickname), proactive / quiet-hour settings
-  http.ts, site.ts   serve the built frontend from *.convex.site (incl. /callback)
-  convex.config.ts   agent + rate-limiter components + declared env vars
+  authz.ts           ownership checks for WorkOS accounts
+  users.ts           sign-in (WorkOS identity or device nickname), proactive / quiet-hour / lang settings
   rates.ts           named rate limits (per caller + global budgets) and helpers
+  http.ts, site.ts   serve the built frontend from *.convex.site (incl. /callback)
+  convex.config.ts   rate-limiter component + declared env vars
 src/
-  App.tsx            sign-in gate, landing, voice/chat/screen panels, memories
+  App.tsx            root: WorkOS AuthKit or device-mode flow
   main.tsx           ConvexProviderWithAuthKit + AuthKitProvider when WorkOS is on
   index.css          design system
-  lib/voice.ts       voice style/engine prefs + AssemblyAI voice catalog (unit tested)
-  lib/speak.ts       sentence splitting + sentencePrefix for streaming speech (unit tested)
-  lib/echo.ts        self-echo detection for open-mic voice chat (unit tested)
-  lib/audio.ts       mic audio downsampling to 16 kHz PCM (unit tested)
-  lib/desktop.ts     Electron preload bridge types/helpers
+  ui/
+    Auth.tsx           gate hero, device sign-in, WorkOS sign-in
+    AppShell.tsx       header (language toggle, proactive menu, nickname, account), toast,
+                       view switching, global error reporting
+    Landing.tsx        home: greeting, latest proactive line, onboarding, persona picker,
+                       start actions, demo, cross-conversation search, recent conversations
+    SessionView.tsx    conversation screen frame: title, persona select, proactive trigger,
+                       end session
+    Feed.tsx           the feed: remarks, in-session search, sentence-by-sentence speech
+    Remark.tsx         a remark: focus ring, screenshot thumbnail/lightbox, chips
+    TalkPanel.tsx      hold-to-talk + typed message box
+    VoiceChatPanel.tsx realtime voice: mic → 16 kHz PCM → AssemblyAI WS → ask
+    VoicePicker.tsx    speaking voice: engine, voice, style, preview
+    ScreenPanel.tsx    share screen / capture cadence / pause / budget notice
+    MemoriesPanel.tsx  “what it remembers about you”
+    ProfileView.tsx    account + usage + look budget + recent errors
+    DemoShowcase.tsx   scripted landing-page demo
+    ProactiveMenu.tsx  proactive check-in settings (on/off, cadence, quiet hours)
+    common.tsx         helpers (errors, media query, clock, notifications) + icon/orb set
+    personas.ts        persona definitions, cadence options, feature chips
+  lib/
+    speech.ts          speech queue, barge-in, TTS / browser voice playback, self-echo
+    voice.ts           voice style/engine prefs + AssemblyAI voice catalog + ttsVoiceFor (unit tested)
+    i18n.ts            t(), zh/en dictionary, server-error localization (unit tested)
+    speak.ts           sentence splitting + sentencePrefix for streaming speech (unit tested)
+    echo.ts            self-echo detection for open-mic voice chat (unit tested)
+    frames.ts          screen fingerprint / change trigger / stuck recheck (unit tested)
+    audio.ts           mic audio downsampling to 16 kHz PCM (unit tested)
+    desktop.ts         Electron preload bridge types/helpers
 electron/
-  main.cjs           tray, global hotkey, desktopCapturer screen capture
-  preload.cjs        window.sidecarDesktop bridge (capture, hotkey captures, point)
+  main.cjs           tray, global hotkey, desktopCapturer screen capture, pointer overlay
+  preload.cjs        window.sidecarDesktop bridge (capture, hotkey captures, point, lang, unread)
   overlay.html       transparent click-through window that draws the ring + caption
   overlay-preload.cjs  exposes the pointer:show channel to overlay.html
+  shell-i18n.cjs     tray / notification / title strings in zh and en
+e2e/
+  run.cjs            headless-Chrome checks: live gate + i18n toggle (and --device flow)
 scripts/
   publish-site.mjs   upload dist/ to Convex storage so the live URL updates
+  live-checks/       checks against the deployed backend (npm run verify:live / verify:live:all):
+                     chat + usage + errors, screen look + memory + search, game-chat cron
 hackathon.md         Build Break build log
 ```
 
@@ -204,6 +250,13 @@ npm run e2e:full     # + device-mode flow on a local vite server (nickname sign-
 ```
 
 - `e2e/run.cjs` — `--url <url>` targets another deployment, `--keep` keeps screenshots in `e2e/.out` (gitignored), `--headed` shows the browser. `e2e:full` spends a few model tokens on the reply it waits for and leaves an “E2E” device user with one conversation in the deployment (delete it from the app if you care).
+
+Live checks against the deployed backend (need `CONVEX_DEPLOY_KEY` and network; they create a throwaway device user and delete their sessions):
+
+```sh
+npm run verify:live       # chat round-trip + usage summary + error log, then screen look + memory + search (~2 min)
+npm run verify:live:all   # + the idle game-chat cron check (waits ~12 minutes for the idle rule)
+```
 
 CI: `.github/workflows/ci.yml` runs typecheck + build + `npm test` on push / PR, and (on a manual dispatch) `npm run e2e` against the live site.
 

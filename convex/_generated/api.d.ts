@@ -18,15 +18,20 @@ import type * as http from "../http.js";
 import type * as lang from "../lang.js";
 import type * as llm from "../llm.js";
 import type * as lookBudget from "../lookBudget.js";
+import type * as memories from "../memories.js";
 import type * as memorySync from "../memorySync.js";
 import type * as memoryText from "../memoryText.js";
 import type * as parse from "../parse.js";
 import type * as proactive from "../proactive.js";
 import type * as quiet from "../quiet.js";
 import type * as rates from "../rates.js";
+import type * as remarks from "../remarks.js";
+import type * as sessions from "../sessions.js";
 import type * as sidecar from "../sidecar.js";
 import type * as site from "../site.js";
+import type * as snapshots from "../snapshots.js";
 import type * as supermemory from "../supermemory.js";
+import type * as topics from "../topics.js";
 import type * as tts from "../tts.js";
 import type * as ttsStore from "../ttsStore.js";
 import type * as usage from "../usage.js";
@@ -53,15 +58,20 @@ declare const fullApi: ApiFromModules<{
   lang: typeof lang;
   llm: typeof llm;
   lookBudget: typeof lookBudget;
+  memories: typeof memories;
   memorySync: typeof memorySync;
   memoryText: typeof memoryText;
   parse: typeof parse;
   proactive: typeof proactive;
   quiet: typeof quiet;
   rates: typeof rates;
+  remarks: typeof remarks;
+  sessions: typeof sessions;
   sidecar: typeof sidecar;
   site: typeof site;
+  snapshots: typeof snapshots;
   supermemory: typeof supermemory;
+  topics: typeof topics;
   tts: typeof tts;
   ttsStore: typeof ttsStore;
   usage: typeof usage;
@@ -99,6 +109,5 @@ export declare const internal: FilterApi<
 >;
 
 export declare const components: {
-  agent: import("@convex-dev/agent/_generated/component.js").ComponentApi<"agent">;
   rateLimiter: import("@convex-dev/rate-limiter/_generated/component.js").ComponentApi<"rateLimiter">;
 };

@@ -39,7 +39,7 @@ export const syncMemoryAfterEdit = internalAction({
         },
       );
       if (saved.ok && saved.id) {
-        await ctx.runMutation(internal.sidecar.setMemorySupermemoryId, {
+        await ctx.runMutation(internal.memories.setMemorySupermemoryId, {
           memoryId: args.memoryId as Id<"memories">,
           supermemoryId: saved.id,
         });
@@ -71,7 +71,7 @@ export const rememberMemory = internalAction({
         },
       );
       if (saved.ok && saved.id) {
-        await ctx.runMutation(internal.sidecar.setMemorySupermemoryId, {
+        await ctx.runMutation(internal.memories.setMemorySupermemoryId, {
           memoryId: args.memoryId as Id<"memories">,
           supermemoryId: saved.id,
         });

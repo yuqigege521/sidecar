@@ -51,8 +51,9 @@ export default defineSchema({
     title: v.string(),
     persona: personaValidator,
     status: v.union(v.literal("live"), v.literal("ended")),
-    // Thread in the @convex-dev/agent component that keeps the conversation.
-    threadId: v.string(),
+    // Legacy: older rows carry the id of an @convex-dev/agent thread. The
+    // conversation history now lives in `remarks` only; nothing writes this.
+    threadId: v.optional(v.string()),
     startedAt: v.number(),
     endedAt: v.optional(v.number()),
   })
@@ -91,11 +92,7 @@ export default defineSchema({
     ),
     createdAt: v.number(),
   })
-    .index("by_session", ["sessionId", "createdAt"])
-    .searchIndex("search_text", {
-      searchField: "text",
-      filterFields: ["sessionId"],
-    }),
+    .index("by_session", ["sessionId", "createdAt"]),
 
   memories: defineTable({
     userId: v.id("users"),

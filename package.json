@@ -14,6 +14,8 @@
     "test:watch": "vitest",
     "e2e": "node e2e/run.cjs",
     "e2e:full": "node e2e/run.cjs --device",
+    "verify:live": "node scripts/live-checks/check-chat-and-usage.cjs && node scripts/live-checks/check-look-and-memory.cjs",
+    "verify:live:all": "node scripts/live-checks/check-chat-and-usage.cjs && node scripts/live-checks/check-look-and-memory.cjs && node scripts/live-checks/check-gamechat-tick.cjs",
     "electron": "electron .",
     "electron:dev": "electron . --dev",
     "electron:smoke": "electron . --smoke",
@@ -21,7 +23,6 @@
   },
   "dependencies": {
     "@ai-sdk/openai-compatible": "^3.0.111",
-    "@convex-dev/agent": "^0.7.14",
     "@convex-dev/ai-sdk-provider": "^0.2.0-alpha.1",
     "@convex-dev/rate-limiter": "^0.5.0",
     "@convex-dev/workos": "^0.0.3",

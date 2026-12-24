@@ -1,9 +1,8 @@
 "use node";
 
-import { Agent } from "@convex-dev/agent";
 import { generateText, streamText, type ModelMessage } from "ai";
 import { v } from "convex/values";
-import { components, internal } from "./_generated/api";
+import { internal } from "./_generated/api";
 import { internalAction, type ActionCtx } from "./_generated/server";
 import { describeError, getChatModel } from "./llm";
 import {
@@ -74,13 +73,6 @@ searchQuery：如果你想聊的东西要靠联网才说得准（某个道具/�
 score：可选。只在人格是“损友/解说员”这类需要打分时才给 0-10；别的场合不要打分（省略或 null）。
 skip：不是每一屏都要开口。如果这一屏和刚才差不多、没什么新东西可说的，或者你刚说过（连续自动抓拍时尤其如此），就只输出 {"skip":true}（可以带 activity，不要 remark）——宁可不说，也别硬说、别重复。`;
 
-function getAgent(): Agent {
-  return new Agent(components.agent, {
-    name: "Sidecar",
-    languageModel: getChatModel(),
-  });
-}
-
 /** Memory block for the system prompt: Supermemory profile + local memories. */
 async function gatherMemory(
   ctx: ActionCtx,
@@ -89,7 +81,7 @@ async function gatherMemory(
   let localLines: string[] = [];
   try {
     const local: Array<{ text: string }> = await ctx.runQuery(
-      internal.sidecar.listMemoriesInternal,
+      internal.memories.listMemoriesInternal,
       {
         userId,
         limit: 24,
@@ -156,7 +148,7 @@ async function loadScreenImages(
   sessionId: Id<"sessions">,
 ): Promise<{ images: string[]; newestId: Id<"snapshots"> | null }> {
   try {
-    const recent = await ctx.runQuery(internal.sidecar.recentSnapshotsInternal, {
+    const recent = await ctx.runQuery(internal.snapshots.recentSnapshotsInternal, {
       sessionId,
       limit: 3,
     });
@@ -185,7 +177,7 @@ async function loadScreenImages(
 export const greet = internalAction({
   args: { sessionId: v.id("sessions") },
   handler: async (ctx, { sessionId }) => {
-    const session = await ctx.runQuery(internal.sidecar.getSessionInternal, {
+    const session = await ctx.runQuery(internal.sessions.getSessionInternal, {
       sessionId,
     });
     if (!session) return;
@@ -197,21 +189,17 @@ export const greet = internalAction({
           : Promise.resolve(null),
       ]);
       const lang = (userRow as { lang?: string } | null)?.lang ?? null;
-      const agent = getAgent();
-      const result = await agent.generateText(
-        ctx,
-        { threadId: session.threadId },
-        {
-          system: withLanguage(
-            withMemory(PERSONA_PROMPTS[session.persona], memoryBlock),
-            lang,
-          ),
-          prompt:
-            session.persona === "friend"
-              ? "（开场）你刚坐过来，用一句符合你人设的话跟用户打个招呼。如果“你记得的事”里有能自然带上的，就顺口提一句；也可以问问他这会儿在忙什么、在玩什么。只说这一句口语话，不要 JSON。"
-              : "（开场）用户刚打开会话，还没发来截图。用一句符合你人设的话开场，告诉他你会盯着屏幕吐槽，并让他分享屏幕或者按按钮让你看。只说这一句话，不要 JSON。",
-        },
-      );
+      const result = await generateText({
+        model: getChatModel(),
+        system: withLanguage(
+          withMemory(PERSONA_PROMPTS[session.persona], memoryBlock),
+          lang,
+        ),
+        prompt:
+          session.persona === "friend"
+            ? "（开场）你刚坐过来，用一句符合你人设的话跟用户打个招呼。如果“你记得的事”里有能自然带上的，就顺口提一句；也可以问问他这会儿在忙什么、在玩什么。只说这一句口语话，不要 JSON。"
+            : "（开场）用户刚打开会话，还没发来截图。用一句符合你人设的话开场，告诉他你会盯着屏幕吐槽，并让他分享屏幕或者按按钮让你看。只说这一句话，不要 JSON。",
+      });
       await trackUsage(ctx, {
         userId: session.userId,
         sessionId,
@@ -220,7 +208,7 @@ export const greet = internalAction({
       });
       const text = result.text.trim();
       if (text) {
-        await ctx.runMutation(internal.sidecar.addAgentRemark, {
+        await ctx.runMutation(internal.remarks.addAgentRemark, {
           sessionId,
           kind: "greeting",
           text,
@@ -234,7 +222,7 @@ export const greet = internalAction({
         where: "ai.greet",
         error,
       });
-      await ctx.runMutation(internal.sidecar.addAgentRemark, {
+      await ctx.runMutation(internal.remarks.addAgentRemark, {
         sessionId,
         kind: "greeting",
         text: `⚠️ ${describeError(error)}`,
@@ -251,7 +239,7 @@ export const reactToSnapshot = internalAction({
     snapshotId: v.id("snapshots"),
   },
   handler: async (ctx, args) => {
-    const session = await ctx.runQuery(internal.sidecar.getSessionInternal, {
+    const session = await ctx.runQuery(internal.sessions.getSessionInternal, {
       sessionId: args.sessionId,
     });
     if (!session || session.status !== "live") return;
@@ -260,7 +248,7 @@ export const reactToSnapshot = internalAction({
       // worth a remark, so older queued frames bow out (and remarks never
       // arrive out of order).
       const latestId = await ctx.runQuery(
-        internal.sidecar.latestSnapshotIdInternal,
+        internal.snapshots.latestSnapshotIdInternal,
         { sessionId: args.sessionId },
       );
       if (latestId && latestId !== args.snapshotId) return;
@@ -271,7 +259,7 @@ export const reactToSnapshot = internalAction({
         text: string;
         intent?: string;
         createdAt: number;
-      }> = await ctx.runQuery(internal.sidecar.listRemarksInternal, {
+      }> = await ctx.runQuery(internal.remarks.listRemarksInternal, {
         sessionId: args.sessionId,
         limit: 8,
       });
@@ -285,7 +273,7 @@ export const reactToSnapshot = internalAction({
       }
       // Read the screenshot and the memory block side by side.
       const [snapshot, memoryBlock, userRow] = await Promise.all([
-        ctx.runQuery(internal.sidecar.getSnapshotInternal, {
+        ctx.runQuery(internal.snapshots.getSnapshotInternal, {
           snapshotId: args.snapshotId,
         }),
         session.userId
@@ -314,7 +302,7 @@ export const reactToSnapshot = internalAction({
             _id: Id<"snapshots">;
             storageId: Id<"_storage">;
             takenAt: number;
-          }> = await ctx.runQuery(internal.sidecar.recentSnapshotsInternal, {
+          }> = await ctx.runQuery(internal.snapshots.recentSnapshotsInternal, {
             sessionId: args.sessionId,
             limit: 4,
           });
@@ -385,16 +373,11 @@ export const reactToSnapshot = internalAction({
           content: contentParts,
         },
       ];
-      const agent = getAgent();
-      const result = await agent.generateText(
-        ctx,
-        { threadId: session.threadId },
-        {
-          system: systemPrompt,
-          prompt,
-        },
-        { contextOptions: { recentMessages: 4 } },
-      );
+      const result = await generateText({
+        model: getChatModel(),
+        system: systemPrompt,
+        messages: prompt,
+      });
       await trackUsage(ctx, {
         userId: session.userId,
         sessionId: args.sessionId,
@@ -459,7 +442,7 @@ export const reactToSnapshot = internalAction({
         }
       }
       if (parsed.activity) {
-        await ctx.runMutation(internal.sidecar.setSnapshotActivity, {
+        await ctx.runMutation(internal.snapshots.setSnapshotActivity, {
           snapshotId: args.snapshotId,
           activity: parsed.activity,
         });
@@ -468,7 +451,7 @@ export const reactToSnapshot = internalAction({
       if (parsed.game && session.userId) {
         try {
           const inserted: Array<{ id: Id<"memories">; text: string }> =
-            await ctx.runMutation(internal.sidecar.saveMemories, {
+            await ctx.runMutation(internal.memories.saveMemories, {
               userId: session.userId,
               items: [{ text: `常玩《${parsed.game}》`, kind: "preference" }],
             });
@@ -480,7 +463,7 @@ export const reactToSnapshot = internalAction({
                 metadata: { source: "chat" },
               });
               if (saved.ok && saved.id) {
-                await ctx.runMutation(internal.sidecar.setMemorySupermemoryId, {
+                await ctx.runMutation(internal.memories.setMemorySupermemoryId, {
                   memoryId: memory.id,
                   supermemoryId: saved.id,
                 });
@@ -495,7 +478,7 @@ export const reactToSnapshot = internalAction({
       }
       // The model said this screen isn't worth a remark: say nothing.
       if (parsed.skip) return;
-      await ctx.runMutation(internal.sidecar.addAgentRemark, {
+      await ctx.runMutation(internal.remarks.addAgentRemark, {
         sessionId: args.sessionId,
         kind: "remark",
         text: parsed.remark,
@@ -512,7 +495,7 @@ export const reactToSnapshot = internalAction({
         where: "ai.reactToSnapshot",
         error,
       });
-      await ctx.runMutation(internal.sidecar.addAgentRemark, {
+      await ctx.runMutation(internal.remarks.addAgentRemark, {
         sessionId: args.sessionId,
         kind: "remark",
         text: `⚠️ ${describeError(error)}`,
@@ -535,7 +518,7 @@ export const replyToUser = internalAction({
     spoken: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
-    const session = await ctx.runQuery(internal.sidecar.getSessionInternal, {
+    const session = await ctx.runQuery(internal.sessions.getSessionInternal, {
       sessionId: args.sessionId,
     });
     if (!session || session.status !== "live") return;
@@ -546,7 +529,7 @@ export const replyToUser = internalAction({
       // instead of for all of them in turn.
       const [remarks, memoryBlock, relatedFacts, screen, activity, userRow] =
         await Promise.all([
-          ctx.runQuery(internal.sidecar.listRemarksInternal, {
+          ctx.runQuery(internal.remarks.listRemarksInternal, {
             sessionId: args.sessionId,
             limit: 16,
           }),
@@ -555,7 +538,7 @@ export const replyToUser = internalAction({
             ? gatherRelatedMemory(ctx, userId, args.text)
             : Promise.resolve([] as string[]),
           loadScreenImages(ctx, args.sessionId),
-          ctx.runQuery(internal.sidecar.latestActivityInternal, {
+          ctx.runQuery(internal.snapshots.latestActivityInternal, {
             sessionId: args.sessionId,
           }),
           userId
@@ -617,12 +600,12 @@ export const replyToUser = internalAction({
         if (prefix.length <= written.length) continue;
         written = prefix;
         if (draftId) {
-          await ctx.runMutation(internal.sidecar.updateAgentRemark, {
+          await ctx.runMutation(internal.remarks.updateAgentRemark, {
             remarkId: draftId,
             text: prefix,
           });
         } else {
-          draftId = await ctx.runMutation(internal.sidecar.addAgentRemark, {
+          draftId = await ctx.runMutation(internal.remarks.addAgentRemark, {
             sessionId: args.sessionId,
             kind: "reply",
             text: prefix,
@@ -646,7 +629,7 @@ export const replyToUser = internalAction({
       if (out.searchQuery && draftId) {
         // The model wants a web search after all: drop the spoken draft so the
         // searched answer appears as one fresh reply.
-        await ctx.runMutation(internal.sidecar.deleteAgentRemark, {
+        await ctx.runMutation(internal.remarks.deleteAgentRemark, {
           remarkId: draftId,
         });
         draftId = null;
@@ -714,7 +697,7 @@ export const replyToUser = internalAction({
       if (draftId) {
         if (out.reply.startsWith(written)) {
           // Finish the streamed remark: final text, clear `streaming`, extras.
-          await ctx.runMutation(internal.sidecar.updateAgentRemark, {
+          await ctx.runMutation(internal.remarks.updateAgentRemark, {
             remarkId: draftId,
             text: out.reply,
             streaming: false,
@@ -723,14 +706,14 @@ export const replyToUser = internalAction({
           });
         } else {
           // The final text rewrote what was already spoken: replace it whole.
-          await ctx.runMutation(internal.sidecar.deleteAgentRemark, {
+          await ctx.runMutation(internal.remarks.deleteAgentRemark, {
             remarkId: draftId,
           });
           draftId = null;
         }
       }
       if (!draftId) {
-        await ctx.runMutation(internal.sidecar.addAgentRemark, {
+        await ctx.runMutation(internal.remarks.addAgentRemark, {
           sessionId: args.sessionId,
           kind: "reply",
           text: out.reply,
@@ -742,7 +725,7 @@ export const replyToUser = internalAction({
       if (userId) {
         if (out.memories.length > 0) {
           const inserted: Array<{ id: Id<"memories">; text: string }> =
-            await ctx.runMutation(internal.sidecar.saveMemories, {
+            await ctx.runMutation(internal.memories.saveMemories, {
               userId,
               items: out.memories,
             });
@@ -754,7 +737,7 @@ export const replyToUser = internalAction({
                 metadata: { source: "chat" },
               });
               if (saved.ok && saved.id) {
-                await ctx.runMutation(internal.sidecar.setMemorySupermemoryId, {
+                await ctx.runMutation(internal.memories.setMemorySupermemoryId, {
                   memoryId: memory.id,
                   supermemoryId: saved.id,
                 });
@@ -766,7 +749,7 @@ export const replyToUser = internalAction({
         }
         if (out.followUp) {
           const user = userRow;
-          const topicId = await ctx.runMutation(internal.sidecar.createTopic, {
+          const topicId = await ctx.runMutation(internal.topics.createTopic, {
             userId,
             title: out.followUp.slice(0, 60),
             seed: out.followUp,
@@ -786,7 +769,7 @@ export const replyToUser = internalAction({
         where: "ai.replyToUser",
         error,
       });
-      await ctx.runMutation(internal.sidecar.addAgentRemark, {
+      await ctx.runMutation(internal.remarks.addAgentRemark, {
         sessionId: args.sessionId,
         kind: "reply",
         text: `⚠️ ${describeError(error)}`,
@@ -800,7 +783,7 @@ export const replyToUser = internalAction({
 export const summarizeSession = internalAction({
   args: { sessionId: v.id("sessions") },
   handler: async (ctx, { sessionId }) => {
-    const session = await ctx.runQuery(internal.sidecar.getSessionInternal, {
+    const session = await ctx.runQuery(internal.sessions.getSessionInternal, {
       sessionId,
     });
     if (!session) return;
@@ -811,7 +794,7 @@ export const summarizeSession = internalAction({
           })
         : null;
       const lang = (userRow as { lang?: string } | null)?.lang ?? null;
-      const remarks = await ctx.runQuery(internal.sidecar.listRemarksInternal, {
+      const remarks = await ctx.runQuery(internal.remarks.listRemarksInternal, {
         sessionId,
       });
       const log = remarks
@@ -823,7 +806,7 @@ export const summarizeSession = internalAction({
         })
         .join("\n");
       if (!log.trim()) {
-        await ctx.runMutation(internal.sidecar.addAgentRemark, {
+        await ctx.runMutation(internal.remarks.addAgentRemark, {
           sessionId,
           kind: "summary",
           text:
@@ -849,7 +832,7 @@ export const summarizeSession = internalAction({
         usage: generated.usage,
       });
       const summary = parseSummary(generated.text);
-      await ctx.runMutation(internal.sidecar.addAgentRemark, {
+      await ctx.runMutation(internal.remarks.addAgentRemark, {
         sessionId,
         kind: "summary",
         text: summary.text,
@@ -863,7 +846,7 @@ export const summarizeSession = internalAction({
         where: "ai.summarizeSession",
         error,
       });
-      await ctx.runMutation(internal.sidecar.addAgentRemark, {
+      await ctx.runMutation(internal.remarks.addAgentRemark, {
         sessionId,
         kind: "summary",
         text: `⚠️ 没能生成这场的小结：${describeError(error)}`,
