@@ -3,6 +3,8 @@
 import { v } from "convex/values";
 import { action } from "./_generated/server";
 import { callerKey, rateLimit } from "./rates";
+import { assertCanAccessUserFromAction } from "./authz";
+import { trackUsage } from "./usageTrack";
 
 const ASSEMBLYAI_BASE = "https://api.assemblyai.com/v2";
 
@@ -16,12 +18,16 @@ function sleep(ms: number): Promise<void> {
  * Docs: temporary tokens, POST https://token.assemblyai.com/v1/token
  */
 export const streamingToken = action({
-  args: {},
-  handler: async (ctx): Promise<{ token: string; expiresInSeconds: number }> => {
+  args: { userId: v.optional(v.id("users")) },
+  handler: async (
+    ctx,
+    args,
+  ): Promise<{ token: string; expiresInSeconds: number }> => {
     const apiKey = process.env.ASSEMBLYAI_API_KEY;
     if (!apiKey) {
       throw new Error("ASSEMBLYAI_NOT_CONFIGURED");
     }
+    if (args.userId) await assertCanAccessUserFromAction(ctx, args.userId);
     await rateLimit(ctx, "voiceToken", await callerKey(ctx));
     await rateLimit(ctx, "assemblyGlobal");
     const response = await fetch("https://token.assemblyai.com/v1/token", {
@@ -42,6 +48,8 @@ export const streamingToken = action({
       expires_in_seconds?: number;
     };
     if (!data.token) throw new Error("AssemblyAI 没有返回 token");
+    // One streaming session = one transcription usage event.
+    await trackUsage(ctx, { userId: args.userId, kind: "stt" });
     return { token: data.token, expiresInSeconds: data.expires_in_seconds ?? 60 };
   },
 });
@@ -54,12 +62,14 @@ export const streamingToken = action({
 export const listen = action({
   args: {
     storageId: v.id("_storage"),
+    userId: v.optional(v.id("users")),
   },
   handler: async (ctx, args): Promise<{ text: string }> => {
     const apiKey = process.env.ASSEMBLYAI_API_KEY;
     if (!apiKey) {
       throw new Error("ASSEMBLYAI_NOT_CONFIGURED");
     }
+    if (args.userId) await assertCanAccessUserFromAction(ctx, args.userId);
     await rateLimit(ctx, "transcribe", await callerKey(ctx));
     await rateLimit(ctx, "assemblyGlobal");
     const blob = await ctx.storage.get(args.storageId);
@@ -126,7 +136,13 @@ export const listen = action({
         error?: string;
       };
       if (transcript.status === "completed") {
-        return { text: (transcript.text ?? "").trim() };
+        const text = (transcript.text ?? "").trim();
+        await trackUsage(ctx, {
+          userId: args.userId,
+          kind: "stt",
+          chars: text.length,
+        });
+        return { text };
       }
       if (transcript.status === "error") {
         throw new Error(`AssemblyAI 转写失败：${transcript.error ?? "未知错误"}`);

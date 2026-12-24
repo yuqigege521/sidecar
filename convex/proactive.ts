@@ -9,6 +9,7 @@ import { describeError, getChatModel, tryParseJson } from "./llm";
 import { assertCanAccessSessionFromAction } from "./authz";
 import { rateLimit } from "./rates";
 import { relatedMemoryLines } from "./memoryText";
+import { trackUsage } from "./usageTrack";
 import { inQuietHours, msUntilQuietEnd } from "./quiet";
 
 const TONE: Record<string, string> = {
@@ -147,6 +148,8 @@ async function composeProactive(
     recent?: string[];
     /** User id used as the Supermemory namespace for semantic recall. */
     namespace?: string;
+    /** Whose usage row the LLM tokens are booked to (same as the namespace). */
+    userId?: Id<"users">;
     model: ReturnType<typeof getChatModel>;
   },
 ): Promise<{ text: string; usedSearch: boolean; topic: string }> {
@@ -164,6 +167,11 @@ async function composeProactive(
     model: args.model,
     system,
     prompt: `${args.hint ? `（提示：${args.hint}）\n` : ""}（主动找话题）现在用户没说话，你想主动跟他聊一句。根据下面的记忆${args.activity ? "和他此刻在干嘛" : ""}，想一个此刻合适的话题${args.hint ? "" : "（可以关心他提到过的事，顺着他的兴趣聊，或者接着刚才的话题）"}。如果聊这个话题需要最新的网络资讯（例如他喜欢 AI/某个游戏，就可以聊最新动态），在 searchQuery 写一个搜索词；不需要就写 null。\n${activityLine}${recentBlock}你记得的事：\n${memoryLines}\n只输出 JSON：{"topic":"想聊的话题或想说的话","searchQuery":null}`,
+  });
+  await trackUsage(ctx, {
+    userId: args.userId,
+    kind: "proactive",
+    usage: plan.usage,
   });
   const parsed = tryParseJson(plan.text);
   let topic = "";
@@ -194,6 +202,7 @@ async function composeProactive(
       );
       if (web.results.length > 0) {
         usedSearch = true;
+        await trackUsage(ctx, { userId: args.userId, kind: "search" });
         extra = `\n\n我刚联网查到这些最新信息：\n${webText(web.results)}`;
       }
     } catch (error) {
@@ -212,6 +221,11 @@ async function composeProactive(
     system,
     prompt: `（主动开口）现在用你的口吻自然地跟用户开口说一句或两句，围绕这个念头：${topic}${extra}${relatedBlock}
 只输出要说的话本身。`,
+  });
+  await trackUsage(ctx, {
+    userId: args.userId,
+    kind: "proactive",
+    usage: say.usage,
   });
   const text = say.text
     .trim()
@@ -268,12 +282,18 @@ export const deliverTopic = internalAction({
         ? `\n（可能相关的旧记忆：${related.slice(0, 5).join("；")}）`
         : "";
       const prompt = `（主动回访）用户这会儿没说话。之前你想着要问他一句：${topic.seed}。现在自然地开口问一句（别解释原因，别用模板腔，可以顺带一句自己的近况）。${activityNote}${relatedNote}只输出要说的话本身。`;
-      const { text } = await generateText({
+      const gen = await generateText({
         model: getChatModel(),
         system,
         prompt,
       });
-      const cleaned = text
+      await trackUsage(ctx, {
+        userId: args.userId,
+        sessionId: session._id,
+        kind: "proactive",
+        usage: gen.usage,
+      });
+      const cleaned = gen.text
         .trim()
         .replace(/^["“]|["”]$/g, "")
         .trim();
@@ -323,6 +343,7 @@ export const suggestNow = action({
         activity,
         recent,
         namespace: userId,
+        userId,
         model: getChatModel(),
       });
       await ctx.runMutation(internal.sidecar.addAgentRemark, {
@@ -390,6 +411,7 @@ export const gameChatTick = internalAction({
           recent,
           hint: `用户正在${info.activity}，有一阵没说话了。顺着这个画面自然地开一句：可以问一个关于画面的好奇问题，或者一句应景的话；别重复最近说过的。`,
           namespace: user._id,
+          userId: user._id,
           model: getChatModel(),
         });
         await ctx.runMutation(internal.sidecar.addAgentRemark, {
@@ -451,6 +473,7 @@ export const tick = internalAction({
           activity,
           recent,
           namespace: user._id,
+          userId: user._id,
           model: getChatModel(),
         });
         await ctx.runMutation(internal.sidecar.addAgentRemark, {

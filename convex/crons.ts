@@ -28,4 +28,12 @@ crons.interval(
   { retentionHours: 24 },
 );
 
+// Usage events only need to live long enough for the weekly view.
+crons.interval(
+  "purge old usage",
+  { hours: 24 },
+  internal.cleanup.purgeOldUsage,
+  { retentionDays: 90 },
+);
+
 export default crons;

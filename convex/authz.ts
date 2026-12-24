@@ -63,3 +63,24 @@ export async function assertCanAccessSessionFromAction(
     throw new Error("这是另一个账号的对话");
   }
 }
+
+/**
+ * Action-side check for a user id passed as an argument (tts / voice): a
+ * WorkOS-owned row may only be touched by its own identity; device-mode
+ * users (no workosId) keep working without one.
+ */
+export async function assertCanAccessUserFromAction(
+  ctx: ActionCtx,
+  userId: Id<"users">,
+): Promise<void> {
+  const user: Doc<"users"> | null = await ctx.runQuery(
+    internal.users.getInternal,
+    { userId },
+  );
+  if (!user) throw new Error("找不到这个用户");
+  if (!user.workosId) return;
+  const identity = await ctx.auth.getUserIdentity();
+  if (!identity || identity.subject !== user.workosId) {
+    throw new Error("不能动另一个账号的数据");
+  }
+}

@@ -4,6 +4,8 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { action } from "./_generated/server";
 import { callerKey, rateLimit } from "./rates";
+import { assertCanAccessUserFromAction } from "./authz";
+import { trackUsage } from "./usageTrack";
 
 const TTS_URL = "https://tts.us.assemblyai.com/v1/speech";
 
@@ -27,6 +29,9 @@ export const speak = action({
     text: v.string(),
     voiceId: v.optional(v.string()),
     language: v.optional(v.string()),
+    // Whose usage row the synthesized characters are booked to (optional so
+    // older clients keep working).
+    userId: v.optional(v.id("users")),
   },
   handler: async (
     ctx,
@@ -34,6 +39,7 @@ export const speak = action({
   ): Promise<{ url: string | null; cached: boolean; voiceId: string }> => {
     const apiKey = process.env.ASSEMBLYAI_API_KEY;
     if (!apiKey) throw new Error("ASSEMBLYAI_NOT_CONFIGURED");
+    if (args.userId) await assertCanAccessUserFromAction(ctx, args.userId);
     const text = args.text.trim().slice(0, 900);
     if (!text) throw new Error("没有可朗读的文字");
     const voiceId = (args.voiceId ?? "aai-hongbin").trim() || "aai-hongbin";
@@ -74,6 +80,8 @@ export const speak = action({
       new Blob([bytes], { type: contentType }),
     );
     await ctx.runMutation(internal.ttsStore.saveClip, { key, storageId });
+    // Only lines that actually went to AssemblyAI count (cache hits are free).
+    await trackUsage(ctx, { userId: args.userId, kind: "tts", chars: text.length });
     const url = await ctx.storage.getUrl(storageId);
     return { url, cached: false, voiceId };
   },

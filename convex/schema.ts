@@ -132,4 +132,20 @@ export default defineSchema({
     storageId: v.id("_storage"),
     createdAt: v.number(),
   }).index("by_key", ["key"]),
+
+  // One row per billable call, for the personal center's usage page: LLM
+  // tokens (chat / look / proactive / greet / summary), TTS characters,
+  // transcription calls and web searches. Purged after 90 days.
+  usageEvents: defineTable({
+    userId: v.optional(v.id("users")),
+    sessionId: v.optional(v.id("sessions")),
+    kind: v.string(),
+    inputTokens: v.optional(v.number()),
+    outputTokens: v.optional(v.number()),
+    cachedTokens: v.optional(v.number()),
+    chars: v.optional(v.number()),
+    at: v.number(),
+  })
+    .index("by_user_at", ["userId", "at"])
+    .index("by_at", ["at"]),
 });

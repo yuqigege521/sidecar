@@ -946,10 +946,12 @@ function TalkPanel({
   sessionId,
   live,
   onToast,
+  userId,
 }: {
   sessionId: Id<"sessions">;
   live: boolean;
   onToast: (message: string) => void;
+  userId?: Id<"users">;
 }) {
   const generateUploadUrl = useMutation(api.sidecar.generateUploadUrl);
   const listen = useAction(api.voice.listen);
@@ -982,7 +984,10 @@ function TalkPanel({
     setTranscribing(true);
     try {
       const storageId = await uploadBlob(generateUploadUrl, blob);
-      const { text: transcript } = await listen({ storageId });
+      const { text: transcript } = await listen({
+        storageId,
+        ...(userId ? { userId } : {}),
+      });
       if (!transcript) {
         onToast("没听清你说了什么，再说一次？");
         return;
@@ -1133,8 +1138,16 @@ function TalkPanel({
 
 /* ---------- voice style picker ---------- */
 
-function VoicePicker({ persona }: { persona: PersonaId }) {
-  const ttsSpeak = useAction(api.tts.speak);
+function VoicePicker({
+  persona,
+  userId,
+}: {
+  persona: PersonaId;
+  userId?: Id<"users">;
+}) {
+  const rawTtsSpeak = useAction(api.tts.speak);
+  const ttsSpeak: TtsSpeak = (args) =>
+    rawTtsSpeak({ ...args, ...(userId ? { userId } : {}) });
   const [open, setOpen] = useState(false);
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>(() =>
     availableVoices(),
@@ -1518,7 +1531,13 @@ function Feed({
   onToast: (message: string) => void;
 }) {
   const live = session.status === "live";
-  const ttsSpeak = useAction(api.tts.speak);
+  const rawTtsSpeak = useAction(api.tts.speak);
+  // Book synthesized speech to this session's user (usage stats).
+  const ttsSpeak: TtsSpeak = (args) =>
+    rawTtsSpeak({
+      ...args,
+      ...(session.userId ? { userId: session.userId } : {}),
+    });
   const remarks = useQuery(api.sidecar.listRemarks, {
     sessionId: session._id,
   });
@@ -1653,7 +1672,7 @@ function Feed({
               {muted ? "已静音" : "自动朗读"}
             </button>
           )}
-          {live && <VoicePicker persona={session.persona} />}
+          {live && <VoicePicker persona={session.persona} userId={session.userId} />}
           {totalScore.length > 0 && (
             <span className="hidden whitespace-nowrap text-[11px] text-[#9a958a] sm:inline">
               {totalScore.length} 条点评
@@ -2016,11 +2035,13 @@ function VoiceChatPanel({
   persona,
   onToast,
   autoStart,
+  userId,
 }: {
   sessionId: Id<"sessions">;
   live: boolean;
   persona: PersonaId;
   onToast: (message: string) => void;
+  userId?: Id<"users">;
   /** Came here via “语音开聊”: start listening as soon as the panel mounts. */
   autoStart?: boolean;
 }) {
@@ -2048,7 +2069,9 @@ function VoiceChatPanel({
     setCaption("");
     setHeardCount(0);
     try {
-      const { token } = await fetchStreamingToken({});
+      const { token } = await fetchStreamingToken({
+        ...(userId ? { userId } : {}),
+      });
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
           channelCount: 1,
@@ -2514,11 +2537,12 @@ function SessionView({
         persona={session.persona}
         onToast={onToast}
         autoStart={autoVoice}
+        userId={session.userId}
       />
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1.08fr)_minmax(0,0.92fr)]">
         <div className="flex min-w-0 flex-col gap-5">
           <Feed session={session} onToast={onToast} />
-          <TalkPanel sessionId={sessionId} live={live} onToast={onToast} />
+          <TalkPanel sessionId={sessionId} live={live} onToast={onToast} userId={session.userId} />
         </div>
         <div className="flex min-w-0 flex-col gap-5">
           <ScreenPanel sessionId={sessionId} live={live} onToast={onToast} />
@@ -3118,6 +3142,222 @@ function Landing({
 
 /* ---------- app shell ---------- */
 
+/* ---------- personal center: account + usage ---------- */
+
+const USAGE_KIND_LABELS: Record<string, string> = {
+  chat: "聊天回复",
+  look: "看屏幕",
+  proactive: "主动搭话",
+  greet: "开场白",
+  summary: "收尾小结",
+  tts: "语音朗读",
+  stt: "语音识别",
+  search: "联网搜索",
+};
+
+function formatUsd(value: number): string {
+  if (!value) return "$0";
+  return value < 0.01 ? `$${value.toFixed(4)}` : `$${value.toFixed(2)}`;
+}
+
+function formatCount(value: number): string {
+  return Math.round(value).toLocaleString("zh-CN");
+}
+
+function ProfileView({
+  user,
+  onBack,
+  onToast,
+  onSignOut,
+}: {
+  user: Doc<"users">;
+  onBack: () => void;
+  onToast: (message: string) => void;
+  onSignOut?: () => void;
+}) {
+  void onToast;
+  const usage = useQuery(api.usage.summary, { userId: user._id });
+  const tzLabel = (() => {
+    if (typeof user.tzOffsetMinutes !== "number") return "时区未记录";
+    const hours = -user.tzOffsetMinutes / 60;
+    const sign = hours >= 0 ? "+" : "";
+    return `UTC${sign}${Number.isInteger(hours) ? hours : hours.toFixed(1)}`;
+  })();
+  const lookPercent = usage
+    ? Math.min(100, Math.round((usage.looksLastHour / Math.max(1, usage.lookBudget)) * 100))
+    : 0;
+
+  return (
+    <div className="mx-auto w-full max-w-4xl px-4 pb-28 pt-8 sm:px-6 sm:pt-12">
+      <button type="button" onClick={onBack} className="btn-line px-3.5 py-1.5 text-xs">
+        ← 返回
+      </button>
+      <header className="anim-rise mt-6 text-center">
+        <p className="eyebrow">个人中心</p>
+        <h1 className="display mt-3 text-[2rem] sm:text-4xl">{user.nickname}</h1>
+        <p className="lede mx-auto mt-3 max-w-xl text-sm">
+          {user.workosId
+            ? "已通过 WorkOS 登录，数据跟着账号走。"
+            : "设备模式：这台设备上的昵称登录。"}
+          {" "}加入于 {new Date(user.createdAt).toLocaleDateString("zh-CN")} · {tzLabel}
+        </p>
+      </header>
+
+      {usage === undefined ? (
+        <p className="mt-10 text-center text-sm text-[#8a867c]">在读了…</p>
+      ) : usage === null ? (
+        <p className="mt-10 text-center text-sm text-[#8a867c]">暂时读不到用量。</p>
+      ) : (
+        <>
+          <section className="mt-8 grid gap-3 sm:grid-cols-3" aria-label="用量窗口">
+            {(
+              [
+                { label: "最近 1 小时", totals: usage.hour },
+                { label: "今天", totals: usage.today },
+                { label: "近 7 天", totals: usage.week },
+              ] as const
+            ).map(({ label, totals }) => (
+              <div key={label} className="card p-4 sm:p-5">
+                <p className="text-[11px] tracking-wide text-[#9a958a]">{label}</p>
+                <p className="mt-1 font-mono text-2xl font-bold text-[#101114]">
+                  {formatUsd(totals.estCostUsd)}
+                </p>
+                <p className="mt-0.5 text-[11px] text-[#7c8088]">模型费用（估算）</p>
+                <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] text-[#5b5e66]">
+                  <dt>模型调用</dt>
+                  <dd className="text-right font-medium text-[#101114]">
+                    {formatCount(totals.llmCalls)} 次
+                  </dd>
+                  <dt>输入 tokens</dt>
+                  <dd className="text-right font-medium text-[#101114]">
+                    {formatCount(totals.inputTokens)}
+                  </dd>
+                  <dt>输出 tokens</dt>
+                  <dd className="text-right font-medium text-[#101114]">
+                    {formatCount(totals.outputTokens)}
+                  </dd>
+                </dl>
+              </div>
+            ))}
+          </section>
+
+          <section className="card mt-4 p-4 sm:p-5" aria-label="看屏额度">
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-sm font-bold text-[#101114]">看屏额度</p>
+              <p className="text-[11px] text-[#7c8088]">
+                最近 1 小时 {usage.looksLastHour} / {usage.lookBudget} 次
+              </p>
+            </div>
+            <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[#efeae1]">
+              <div
+                className="h-full rounded-full bg-[#101114]"
+                style={{ width: `${lookPercent}%` }}
+              />
+            </div>
+            <p className="mt-2 text-[11px] text-[#9a958a]">
+              一小时里看屏幕的次数到上限后，自动抓拍会歇 5 分钟再继续。
+            </p>
+          </section>
+
+          <section className="card mt-4 p-4 sm:p-5" aria-label="按类型统计">
+            <p className="text-sm font-bold text-[#101114]">近 7 天 · 按类型</p>
+            {usage.byKind.length === 0 ? (
+              <p className="mt-2 text-[12px] text-[#8a867c]">
+                还没有用量记录：聊一句、让它看一眼屏幕，这里就会有数。
+              </p>
+            ) : (
+              <div className="mt-3 overflow-x-auto">
+                <table className="w-full min-w-[420px] text-left text-[12px]">
+                  <thead className="text-[11px] text-[#9a958a]">
+                    <tr>
+                      <th className="py-1.5 pr-2 font-medium">类型</th>
+                      <th className="py-1.5 pr-2 text-right font-medium">次数</th>
+                      <th className="py-1.5 pr-2 text-right font-medium">输入 tokens</th>
+                      <th className="py-1.5 pr-2 text-right font-medium">输出 tokens</th>
+                      <th className="py-1.5 pr-2 text-right font-medium">字数</th>
+                      <th className="py-1.5 text-right font-medium">≈ 费用</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {usage.byKind.map((row) => (
+                      <tr key={row.kind} className="border-t border-[#f1ede5]">
+                        <td className="py-1.5 pr-2 font-medium text-[#101114]">
+                          {USAGE_KIND_LABELS[row.kind] ?? row.kind}
+                        </td>
+                        <td className="py-1.5 pr-2 text-right text-[#4b4f57]">
+                          {formatCount(row.events)}
+                        </td>
+                        <td className="py-1.5 pr-2 text-right text-[#4b4f57]">
+                          {row.inputTokens ? formatCount(row.inputTokens) : "—"}
+                        </td>
+                        <td className="py-1.5 pr-2 text-right text-[#4b4f57]">
+                          {row.outputTokens ? formatCount(row.outputTokens) : "—"}
+                        </td>
+                        <td className="py-1.5 pr-2 text-right text-[#4b4f57]">
+                          {row.ttsChars ? formatCount(row.ttsChars) : "—"}
+                        </td>
+                        <td className="py-1.5 text-right font-medium text-[#101114]">
+                          {row.estCostUsd ? formatUsd(row.estCostUsd) : "—"}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+
+          <section className="card mt-4 p-4 sm:p-5" aria-label="最近的调用">
+            <p className="text-sm font-bold text-[#101114]">最近发生的</p>
+            {usage.recent.length === 0 ? (
+              <p className="mt-2 text-[12px] text-[#8a867c]">还没有记录。</p>
+            ) : (
+              <ul className="mt-2 flex flex-col gap-1.5 text-[12px] text-[#4b4f57]">
+                {usage.recent.map((event, index) => (
+                  <li
+                    key={`${event.at}-${index}`}
+                    className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 border-b border-[#f1ede5] pb-1.5 last:border-b-0 last:pb-0"
+                  >
+                    <span className="font-medium text-[#101114]">
+                      {USAGE_KIND_LABELS[event.kind] ?? event.kind}
+                    </span>
+                    <span className="font-mono text-[11px] text-[#8a867c]">
+                      {event.inputTokens ? `入 ${formatCount(event.inputTokens)} · ` : ""}
+                      {event.outputTokens ? `出 ${formatCount(event.outputTokens)} · ` : ""}
+                      {event.chars ? `${formatCount(event.chars)} 字 · ` : ""}
+                      {new Date(event.at).toLocaleString("zh-CN", {
+                        month: "numeric",
+                        day: "numeric",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <p className="mt-5 text-[11px] leading-relaxed text-[#9a958a]">
+            模型费用是估算：按 {usage.pricing.model} 的输入 ${usage.pricing.inputPerMillion}/M、缓存输入 $
+            {usage.pricing.cachedInputPerMillion}/M、输出 ${usage.pricing.outputPerMillion}/M 计算，实际以服务商账单为准。
+            语音朗读按真正合成（非缓存）的字数计，语音识别按每次流式会话或一键转写计，联网搜索按调用次数计，这些只统计次数。
+            明细最多保留 90 天；删掉对话不会删掉用量记录（它们不含聊天内容）。
+          </p>
+        </>
+      )}
+
+      {onSignOut ? (
+        <div className="mt-8 text-center">
+          <button type="button" onClick={onSignOut} className="btn-line px-4 py-2 text-xs">
+            退出登录
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 /* ---------- auth + app shell ---------- */
 
 // WorkOS AuthKit is enabled when a client id is baked in at build time
@@ -3419,6 +3659,8 @@ function AppShell({
   loading?: React.ReactNode;
 }) {
   const [selectedId, setSelectedId] = useState<Id<"sessions"> | null>(null);
+  // Personal center (account + usage) replaces the landing / session view.
+  const [profileOpen, setProfileOpen] = useState(false);
   // Set when the user entered via “语音开聊”: the voice panel starts itself.
   const [autoVoice, setAutoVoice] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -3457,6 +3699,7 @@ function AppShell({
     setSelectedId(null);
     setAutoVoice(false);
     setEditingName(false);
+    setProfileOpen(false);
   }, [userId]);
 
   // Coming back to the tab clears the unread marker in the title.
@@ -3534,9 +3777,23 @@ function AppShell({
                   {user.nickname}
                 </button>
               )}
-              <span className="grid h-8 w-8 place-items-center rounded-full bg-[#101114] text-xs font-bold text-white">
+              <button
+                type="button"
+                onClick={() => setProfileOpen(true)}
+                title="个人中心 · 用量"
+                className="hidden shrink-0 rounded-full border border-[#e3ddd2] bg-white px-2.5 py-1 text-[11px] font-medium text-[#6b6e76] transition hover:border-[#101114] hover:text-[#101114] sm:inline-block"
+              >
+                个人中心
+              </button>
+              <button
+                type="button"
+                onClick={() => setProfileOpen(true)}
+                title="个人中心"
+                aria-label="个人中心"
+                className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[#101114] text-xs font-bold text-white transition hover:opacity-85"
+              >
                 {user.nickname.slice(0, 1)}
-              </span>
+              </button>
               {onSignOut ? (
                 <button
                   type="button"
@@ -3557,6 +3814,13 @@ function AppShell({
           ))
         ) : user === null ? (
           gate
+        ) : profileOpen ? (
+          <ProfileView
+            user={user}
+            onBack={() => setProfileOpen(false)}
+            onToast={setToast}
+            onSignOut={onSignOut}
+          />
         ) : selectedId ? (
           <SessionView
             sessionId={selectedId}

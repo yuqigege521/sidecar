@@ -18,6 +18,10 @@ export function getChatModel() {
     name: "openai-compatible",
     baseURL,
     apiKey,
+    // Ask the provider to report token usage on streamed responses too
+    // (stream_options.include_usage), so chat replies show up in the
+    // personal-center usage page like every other call.
+    includeUsage: true,
   });
   return provider.chatModel(modelId);
 }

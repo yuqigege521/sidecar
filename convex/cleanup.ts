@@ -26,3 +26,23 @@ export const purgeOldSnapshots = internalMutation({
     return old.length;
   },
 });
+
+/**
+ * Usage events only need to live long enough for the weekly view; anything
+ * older than the retention window is deleted in batches.
+ */
+export const purgeOldUsage = internalMutation({
+  args: { retentionDays: v.number() },
+  handler: async (ctx, args) => {
+    const days = Math.max(7, args.retentionDays);
+    const cutoff = Date.now() - days * 86_400_000;
+    const old = await ctx.db
+      .query("usageEvents")
+      .withIndex("by_at", (q) => q.lt("at", cutoff))
+      .take(200);
+    for (const event of old) {
+      await ctx.db.delete(event._id);
+    }
+    return old.length;
+  },
+});

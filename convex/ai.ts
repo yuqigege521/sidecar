@@ -16,6 +16,7 @@ import {
   sentencePrefix,
 } from "./parse";
 import { mergeMemoryLines, relatedMemoryLines } from "./memoryText";
+import { trackUsage } from "./usageTrack";
 import type { Id } from "./_generated/dataModel";
 
 type Persona = "friend" | "roast" | "commentator" | "coach";
@@ -202,6 +203,12 @@ export const greet = internalAction({
               : "（开场）用户刚打开会话，还没发来截图。用一句符合你人设的话开场，告诉他你会盯着屏幕吐槽，并让他分享屏幕或者按按钮让你看。只说这一句话，不要 JSON。",
         },
       );
+      await trackUsage(ctx, {
+        userId: session.userId,
+        sessionId,
+        kind: "greet",
+        usage: result.usage,
+      });
       const text = result.text.trim();
       if (text) {
         await ctx.runMutation(internal.sidecar.addAgentRemark, {
@@ -366,6 +373,12 @@ export const reactToSnapshot = internalAction({
         },
         { contextOptions: { recentMessages: 4 } },
       );
+      await trackUsage(ctx, {
+        userId: session.userId,
+        sessionId: args.sessionId,
+        kind: "look",
+        usage: result.usage,
+      });
       let parsed = parseRemark(result.text);
       let usedSearch = false;
       // Screen lines can look things up too: if the model asked for a search,
@@ -378,6 +391,11 @@ export const reactToSnapshot = internalAction({
           });
           if (web.results.length > 0) {
             usedSearch = true;
+            await trackUsage(ctx, {
+              userId: session.userId,
+              sessionId: args.sessionId,
+              kind: "search",
+            });
             const webText = web.results
               .map(
                 (item: { title: string; url: string; snippet: string }, index: number) =>
@@ -395,6 +413,12 @@ export const reactToSnapshot = internalAction({
                   content: `我刚联网查了「${parsed.searchQuery}」得到这些信息：\n${webText}\n\n结合这些结果，写出你最终要对用户说的那一句（用同一套 JSON 格式，searchQuery 写 null）。${REMARK_JSON_FORMAT}`,
                 } as ModelMessage,
               ],
+            });
+            await trackUsage(ctx, {
+              userId: session.userId,
+              sessionId: args.sessionId,
+              kind: "look",
+              usage: second.usage,
             });
             const secondParsed = parseRemark(second.text);
             if (secondParsed.remark && !secondParsed.skip) {
@@ -574,6 +598,12 @@ export const replyToUser = internalAction({
         }
       }
       const firstText = await stream.text;
+      await trackUsage(ctx, {
+        userId,
+        sessionId: args.sessionId,
+        kind: "chat",
+        usage: stream.usage,
+      });
       const out = parseChatOutput(firstText);
       let usedSearch = false;
       // Where the reply points on the newest screenshot (if anywhere).
@@ -595,6 +625,11 @@ export const replyToUser = internalAction({
           });
           if (web.results.length > 0) {
             usedSearch = true;
+            await trackUsage(ctx, {
+              userId,
+              sessionId: args.sessionId,
+              kind: "search",
+            });
             const webText = web.results
               .map(
                 (item: { title: string; url: string; snippet: string }, index: number) =>
@@ -619,6 +654,12 @@ export const replyToUser = internalAction({
                   content: `我刚联网搜索「${out.searchQuery}」得到这些结果：\n${webText}\n\n请结合这些结果，回到你原本的人设，写出最终要对用户说的话（中文口语，1-3 句，80 字内，能直接念出来）。只输出 JSON：{"reply":"...","focus":null}（focus 规则同上：指着屏幕具体位置就填归一化框，否则 null）。`,
                 } as ModelMessage,
               ],
+            });
+            await trackUsage(ctx, {
+              userId,
+              sessionId: args.sessionId,
+              kind: "chat",
+              usage: second.usage,
             });
             const secondOut = parseChatOutput(second.text);
             if (secondOut.reply && secondOut.reply !== "（模型这次没说出话来）") {
@@ -746,13 +787,19 @@ export const summarizeSession = internalAction({
         });
         return;
       }
-      const { text: raw } = await generateText({
+      const generated = await generateText({
         model: getChatModel(),
         system:
           "你是一个温暖的陪玩搭子。根据这场会话的记录，写一份这一场收尾的小结：回顾聊了什么、一起看了什么，一两句亮点，再给一条可选的建议。只说记录里有的内容，口语化，不要 markdown 语法符号。",
         prompt: `会话标题：${session.title}\n这里是整场的记录：\n${log}\n\n请写这一场的小结。只输出一个 JSON 对象，不要 markdown，例如：{"headline":"一句话标题","highlights":["亮点1","亮点2"],"advice":"一条建议"}（overallScore 可省略）`,
       });
-      const summary = parseSummary(raw);
+      await trackUsage(ctx, {
+        userId: session.userId,
+        sessionId,
+        kind: "summary",
+        usage: generated.usage,
+      });
+      const summary = parseSummary(generated.text);
       await ctx.runMutation(internal.sidecar.addAgentRemark, {
         sessionId,
         kind: "summary",

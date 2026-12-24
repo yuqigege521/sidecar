@@ -16,6 +16,10 @@ Built for **Build Break** (https://buildbreak.sh) with **Convex**, **AssemblyAI*
 | --- | --- |
 | ![mobile landing](docs/screenshots/mobile-landing.png) | ![mobile session](docs/screenshots/mobile-session.png) |
 
+| Personal center · usage |
+| --- |
+| ![profile usage](docs/screenshots/profile-usage.png) |
+
 ## What it does
 
 - **⚡ 一键语音开聊** — the landing page now has a primary “语音开聊” button (next to “打字聊天 →”): it opens the conversation and the voice panel starts listening by itself, so “打开 → 说话” is one click instead of three.
@@ -35,6 +39,7 @@ Built for **Build Break** (https://buildbreak.sh) with **Convex**, **AssemblyAI*
 - **删掉一场对话** — each row in “最近的对话” has a two-step “删 / 确认删” button that calls `sidecar.deleteSession` (remarks, screenshots + files, the agent thread and the session row go with it).
 - **首页也能看到它刚说的话** — proactive check-ins land in the live conversation even while you sit on the home page; a card there shows the newest line the friend said (`sidecar.latestRemark`, skipping user lines, errors and scorecards) with a “回它一句 →” button that jumps straight into the chat, and a new line raises the background title/notification too.
 - **通知与未读** — when a reply lands while the tab is in the background, the tab title shows the unread count (“（1）Sidecar 旁白”) and, if the browser allows notifications, a system notification appears; switching back to the tab clears it. Returning users get a dismissible “三步开始” card on the home page. The sign-in gate also has a “先不登录，试用一下” link that uses the device-local sign-in.
+- **个人中心 · 用量** — the header's “个人中心” pill (or the avatar) opens a personal page: account line (WorkOS account or device mode, joined date, timezone) and usage from the `usageEvents` table — estimated model cost + LLM calls + input/output tokens for the last hour / today (the local day) / last 7 days, the hourly screen-look budget (`looksLastHour` / 120), a per-kind breakdown for the week (聊天回复 / 看屏幕 / 主动搭话 / 开场白 / 收尾小结 / 语音朗读 / 语音识别 / 联网搜索) and the 12 most recent calls. One row per billable call is written by the LLM call sites (`convex/usageTrack.ts` `trackUsage`), `tts.speak` (only non-cached syntheses, by characters), `voice.streamingToken` / `voice.listen` (STT) and web searches; the OpenAI-compatible provider runs with `includeUsage: true` so streamed replies report tokens too. Cost is an estimate from the token pricing in `convex/usageMath.ts` (`LLM_PRICING`); AssemblyAI / Firecrawl usage is counted, not priced. Only the owner of the row can read `usage.summary`; events older than 90 days are purged daily (`cleanup.purgeOldUsage`). The UI is Chinese-only (not i18n'd).
 - **主页演示** — the home page (and the sign-in gate) shows a scripted evening: a game on screen, the friend noticing it, a proactive check-in about an exam it remembered, and a web-backed answer. It is built from the same bubbles and chips as the real feed, replays in order when it scrolls into view, and has a “再看一遍” button (`src/App.tsx` DemoShowcase).
 
 ## Stack
