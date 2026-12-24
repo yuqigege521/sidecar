@@ -182,6 +182,41 @@ export const latestActivityInternal = internalQuery({
   },
 });
 
+/** Latest screen activity with when it was seen (for idle game chat). */
+export const latestActivityInfoInternal = internalQuery({
+  args: { sessionId: v.id("sessions") },
+  handler: async (ctx, args) => {
+    const recent = await ctx.db
+      .query("snapshots")
+      .withIndex("by_session", (q) => q.eq("sessionId", args.sessionId))
+      .order("desc")
+      .take(8);
+    const now = Date.now();
+    const hit = recent.find(
+      (snapshot) => snapshot.activity && now - snapshot.takenAt < 20 * 60 * 1000,
+    );
+    return hit?.activity
+      ? { activity: hit.activity, takenAt: hit.takenAt }
+      : null;
+  },
+});
+
+/** When the agent last said something in a session (null if never). */
+export const lastAgentRemarkAtInternal = internalQuery({
+  args: { sessionId: v.id("sessions") },
+  handler: async (ctx, args) => {
+    const recent = await ctx.db
+      .query("remarks")
+      .withIndex("by_session", (q) => q.eq("sessionId", args.sessionId))
+      .order("desc")
+      .take(16);
+    const hit = recent.find(
+      (remark) => remark.role === "agent" && !remark.text.startsWith("⚠️"),
+    );
+    return hit ? hit.createdAt : null;
+  },
+});
+
 export const getSessionInternal = internalQuery({
   args: { sessionId: v.id("sessions") },
   handler: async (ctx, args) => await ctx.db.get(args.sessionId),

@@ -7,6 +7,7 @@ import { components, internal } from "./_generated/api";
 import { internalAction, type ActionCtx } from "./_generated/server";
 import { describeError, getChatModel } from "./llm";
 import {
+  countRecentAsks,
   parseChatOutput,
   parseRemark,
   parseSummary,
@@ -65,6 +66,8 @@ const REMARK_JSON_FORMAT = `输出格式：只输出一个 JSON 对象，不要 
 intent：这一句打算怎么开口，三选一——"ask"（顺着画面真心问用户一个问题，比如你现在在做什么、这个道具/技能是干嘛的、刚才为什么那么选）、"note"（一句自然的搭话、陪伴或反馈）、"hint"（看出他卡住了或可能走弯路时给的一条实在提示）。
 activity：用 4-12 个字话短标注用户此刻在干什么（如在玩《英雄联盟》、在写代码、在看视频、在刷网页）；看不清就写 null。
 focus：当你在指出屏幕上的某个具体位置（某个按钮、某行报错、某张卡片、某个数值）时，用把它框起来的矩形（归一化到整张图的 0-1：x/y 是左上角，w/h 是宽高）；没有明确指向某个位置就写 null。被框的东西要在 remark 里说出来。
+game：如果画面明显是某款游戏（看得出名字），写游戏名（如"英雄联盟"）；不是游戏或者看不出就写 null。
+searchQuery：如果你想聊的东西要靠联网才说得准（某个道具/技能的具体作用、某个版本/活动/价格/攻略、某个新游戏），把搜索词写在这里；不需要或者能直接说就写 null。
 score：可选。只在人格是“损友/解说员”这类需要打分时才给 0-10；别的场合不要打分（省略或 null）。
 skip：不是每一屏都要开口。如果这一屏和刚才差不多、没什么新东西可说的，或者你刚说过（连续自动抓拍时尤其如此），就只输出 {"skip":true}（可以带 activity，不要 remark）——宁可不说，也别硬说、别重复。`;
 
@@ -241,9 +244,14 @@ export const reactToSnapshot = internalAction({
       if (latestId && latestId !== args.snapshotId) return;
       // Don't butt in while an answer to the user is still on its way: if the
       // newest remark is the user's own (a fresh one), stay quiet this frame.
-      const recent = await ctx.runQuery(internal.sidecar.listRemarksInternal, {
+      const recent: Array<{
+        role: string;
+        text: string;
+        intent?: string;
+        createdAt: number;
+      }> = await ctx.runQuery(internal.sidecar.listRemarksInternal, {
         sessionId: args.sessionId,
-        limit: 6,
+        limit: 8,
       });
       const lastRemark = recent[recent.length - 1];
       if (
@@ -267,13 +275,38 @@ export const reactToSnapshot = internalAction({
       if (!blob) throw new Error("截图文件丢失");
       const bytes = new Uint8Array(await blob.arrayBuffer());
       const dataUrl = `data:image/jpeg;base64,${Buffer.from(bytes).toString("base64")}`;
+      // Pacing + stuck frame context from the recent lines.
+      const agentLines = recent
+        .filter((r) => r.role === "agent" && !r.text.startsWith("⚠️"))
+        .slice(-3);
+      const recentText = agentLines
+        .map((r) => `- ${r.text.slice(0, 60)}`)
+        .join("\n");
+      const asks = countRecentAsks(recent, 3);
+      const pacingNote =
+        asks >= 2
+          ? `你已经连着问了 ${asks} 个问题了：这一句不要再问问题——改成一句陈述、感叹或提示（intent 写 note 或 hint）；没有值得说的就 skip。`
+          : asks === 1
+            ? "上一条已经是个问题了：如果这句还想问，换个话题，或者改成陈述。"
+            : "";
+      const stuckNote =
+        snapshot.note === "same-screen-2m"
+          ? "这一屏已经两分钟没有变过——他可能卡住了。别问问题了：直接判断要不要给一句简短的提示（intent 写 hint）；看不出问题就 skip。"
+          : "";
+      const contextNote = [
+        recentText ? `你最近说过（别重复）：\n${recentText}` : "",
+        pacingNote,
+        stuckNote,
+      ]
+        .filter(Boolean)
+        .join("\n");
       const prompt: ModelMessage[] = [
         {
           role: "user",
           content: [
             {
               type: "text",
-              text: `这是用户此刻屏幕的截图。像一个坐在旁边的朋友那样看一眼，再决定要不要开口、怎么开口：好奇就顺势问一个关于画面的具体问题（你现在在做什么、这个道具/技能是干嘛的、刚才为什么那么选），有感触就说一句，他明显卡住或报错就给一条小提示；没什么可说的就按约定跳过。${REMARK_JSON_FORMAT}`,
+              text: `这是用户此刻屏幕的截图。像一个坐在旁边的朋友那样看一眼，再决定要不要开口、怎么开口：好奇就顺势问一个关于画面的具体问题（你现在在做什么、这个道具/技能是干嘛的、刚才为什么那么选），有感触就说一句，他明显卡住或报错就给一条小提示；没什么可说的就按约定跳过。${contextNote ? `\n${contextNote}` : ""}\n${REMARK_JSON_FORMAT}`,
             },
             { type: "image", image: dataUrl },
           ],
@@ -289,12 +322,86 @@ export const reactToSnapshot = internalAction({
         },
         { contextOptions: { recentMessages: 4 } },
       );
-      const parsed = parseRemark(result.text);
+      let parsed = parseRemark(result.text);
+      let usedSearch = false;
+      // Screen lines can look things up too: if the model asked for a search,
+      // fetch it and let it rewrite the line with the results.
+      if (parsed.searchQuery) {
+        try {
+          const web = await ctx.runAction(internal.web.search, {
+            query: parsed.searchQuery,
+            limit: 4,
+          });
+          if (web.results.length > 0) {
+            usedSearch = true;
+            const webText = web.results
+              .map(
+                (item: { title: string; url: string; snippet: string }, index: number) =>
+                  `[${index + 1}] ${item.title}\n${item.url}\n${item.snippet}`,
+              )
+              .join("\n");
+            const second = await generateText({
+              model: getChatModel(),
+              system: withMemory(PERSONA_PROMPTS[session.persona], memoryBlock),
+              messages: [
+                ...prompt,
+                { role: "assistant", content: result.text } as ModelMessage,
+                {
+                  role: "user",
+                  content: `我刚联网查了「${parsed.searchQuery}」得到这些信息：\n${webText}\n\n结合这些结果，写出你最终要对用户说的那一句（用同一套 JSON 格式，searchQuery 写 null）。${REMARK_JSON_FORMAT}`,
+                } as ModelMessage,
+              ],
+            });
+            const secondParsed = parseRemark(second.text);
+            if (secondParsed.remark && !secondParsed.skip) {
+              // Keep what the first pass worked out when the rewrite drops it.
+              parsed = {
+                ...secondParsed,
+                ...(secondParsed.activity || !parsed.activity
+                  ? {}
+                  : { activity: parsed.activity }),
+                ...(secondParsed.game || !parsed.game ? {} : { game: parsed.game }),
+              };
+            }
+          }
+        } catch (error) {
+          console.log("screen look web search failed:", describeError(error));
+        }
+      }
       if (parsed.activity) {
         await ctx.runMutation(internal.sidecar.setSnapshotActivity, {
           snapshotId: args.snapshotId,
           activity: parsed.activity,
         });
+      }
+      // Recognising the game on screen is worth remembering for later chats.
+      if (parsed.game && session.userId) {
+        try {
+          const inserted: Array<{ id: Id<"memories">; text: string }> =
+            await ctx.runMutation(internal.sidecar.saveMemories, {
+              userId: session.userId,
+              items: [{ text: `常玩《${parsed.game}》`, kind: "preference" }],
+            });
+          for (const memory of inserted) {
+            try {
+              const saved = await ctx.runAction(internal.supermemory.remember, {
+                namespace: session.userId,
+                content: memory.text,
+                metadata: { source: "chat" },
+              });
+              if (saved.ok && saved.id) {
+                await ctx.runMutation(internal.sidecar.setMemorySupermemoryId, {
+                  memoryId: memory.id,
+                  supermemoryId: saved.id,
+                });
+              }
+            } catch {
+              // Supermemory is optional
+            }
+          }
+        } catch (error) {
+          console.log("game memory save failed:", describeError(error));
+        }
       }
       // The model said this screen isn't worth a remark: say nothing.
       if (parsed.skip) return;
@@ -303,7 +410,7 @@ export const reactToSnapshot = internalAction({
         kind: "remark",
         text: parsed.remark,
         score: parsed.score,
-        tags: parsed.tags,
+        tags: usedSearch ? [...parsed.tags, "联网"] : parsed.tags,
         snapshotId: args.snapshotId,
         ...(parsed.focus ? { focus: parsed.focus } : {}),
         ...(parsed.intent ? { intent: parsed.intent } : {}),

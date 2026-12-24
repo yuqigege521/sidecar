@@ -4,6 +4,7 @@ import {
   normalizeKind,
   parseChatOutput,
   parseRemark,
+  countRecentAsks,
   partialJsonString,
   partialSearchDecision,
   sentencePrefix,
@@ -226,6 +227,72 @@ describe("toFocus", () => {
     expect(toFocus({ x: 0.1, y: 0.2 })).toBeUndefined();
     expect(toFocus({ x: "0.1", y: 0.2, w: 0.1, h: 0.1 })).toBeUndefined();
     expect(toFocus({ x: NaN, y: 0.2, w: 0.1, h: 0.1 })).toBeUndefined();
+  });
+});
+
+describe("parseRemark searchQuery + game", () => {
+  it("reads a search query and a game name when present", () => {
+    const parsed = parseRemark(
+      '{"remark":"这个道具是干嘛的？","intent":"ask","game":"英雄联盟","searchQuery":"英雄联盟 挺进破坏者 作用"}',
+    );
+    expect(parsed.searchQuery).toBe("英雄联盟 挺进破坏者 作用");
+    expect(parsed.game).toBe("英雄联盟");
+    expect(parsed.intent).toBe("ask");
+  });
+
+  it("treats null / empty / junk as absent and clips the game name", () => {
+    expect(parseRemark('{"remark":"嗯","searchQuery":null,"game":null}').searchQuery).toBeUndefined();
+    expect(parseRemark('{"remark":"嗯","searchQuery":"null"}').searchQuery).toBeUndefined();
+    expect(parseRemark('{"remark":"嗯","searchQuery":""}').game).toBeUndefined();
+    const long = parseRemark(JSON.stringify({ remark: "嗯", game: "游".repeat(60) }));
+    expect(long.game).toHaveLength(24);
+    // skip responses can carry a game too? — normal remarks only is fine.
+    expect(parseRemark("纯文本").searchQuery).toBeUndefined();
+    expect(parseRemark("纯文本").game).toBeUndefined();
+  });
+});
+
+describe("countRecentAsks", () => {
+  const line = (role: string, text: string, intent?: string) => ({ role, text, intent });
+
+  it("counts intent=ask and trailing question marks among the last agent lines", () => {
+    expect(
+      countRecentAsks([
+        line("agent", "你现在在做什么？"), // ask by punctuation
+        line("user", "在玩"),
+        line("agent", "这个道具是干嘛的？", "ask"),
+        line("agent", "这波不错。", "note"),
+      ]),
+    ).toBe(2);
+  });
+
+  it("only looks at the last `limit` agent lines and ignores user lines", () => {
+    expect(
+      countRecentAsks(
+        [
+          line("agent", "第一问？", "ask"),
+          line("agent", "第二问？", "ask"),
+          line("user", "你好吗？"),
+          line("agent", "好的。"),
+          line("agent", "嗯。"),
+        ],
+        3,
+      ),
+    ).toBe(1);
+    expect(
+      countRecentAsks(
+        [
+          line("agent", "一？", "ask"),
+          line("agent", "二？", "ask"),
+          line("agent", "三？", "ask"),
+        ],
+        2,
+      ),
+    ).toBe(2);
+  });
+
+  it("returns 0 for no remarks", () => {
+    expect(countRecentAsks([])).toBe(0);
   });
 });
 

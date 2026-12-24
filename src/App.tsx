@@ -6,7 +6,11 @@ import type { Doc, Id } from "../convex/_generated/dataModel";
 import { downsampleToInt16 } from "./lib/audio";
 import { sentencePrefix, splitSentences } from "./lib/speak";
 import { looksLikeEcho } from "./lib/echo";
-import { frameSignature, isNearDuplicate } from "./lib/frames";
+import {
+  frameSignature,
+  isNearDuplicate,
+  stuckRecheckDue,
+} from "./lib/frames";
 import {
   dataUrlToBlob,
   getDesktopBridge,
@@ -580,6 +584,8 @@ function ScreenPanel({
   // Signature of the last frame that was sent: auto-cadence captures skip the
   // upload when the screen looks the same (nothing changed → nothing to see).
   const lastSigRef = useRef<string | null>(null);
+  // When the current unchanged screen was first noticed (for the stuck re-check).
+  const sameSinceRef = useRef<number | null>(null);
   const [skippedSame, setSkippedSame] = useState(false);
   // Present when running inside the Electron shell (electron/preload.cjs).
   const [desktop] = useState<DesktopBridge | null>(() => getDesktopBridge());
@@ -602,19 +608,30 @@ function ScreenPanel({
     try {
       const blob = await getBlob();
       const sig = await frameSignature(blob);
+      let note: string | undefined;
       if (
         auto &&
         sig &&
         lastSigRef.current &&
         isNearDuplicate(sig, lastSigRef.current)
       ) {
-        setSkippedSame(true);
-        return;
+        const now = Date.now();
+        if (sameSinceRef.current === null) sameSinceRef.current = now;
+        if (!stuckRecheckDue(sameSinceRef.current, now)) {
+          setSkippedSame(true);
+          return;
+        }
+        // The screen hasn't changed for two minutes: the user may be stuck.
+        // Look once more anyway and let the model decide on a hint or a skip.
+        note = "same-screen-2m";
+        sameSinceRef.current = null;
+      } else {
+        sameSinceRef.current = null;
       }
       if (sig) lastSigRef.current = sig;
       setSkippedSame(false);
       const storageId = await uploadBlob(generateUploadUrl, blob);
-      await look({ sessionId, storageId });
+      await look({ sessionId, storageId, ...(note ? { note } : {}) });
     } catch (error) {
       onToast(`抓拍失败：${errorMessage(error)}`);
     } finally {
@@ -702,6 +719,7 @@ function ScreenPanel({
       }
       setSharing(true);
       lastSigRef.current = null;
+      sameSinceRef.current = null;
       // Grab the first frame soon after sharing starts so the model has a
       // current screenshot even if the user never presses the button.
       setTimeout(() => void captureRef.current(false), 900);
@@ -721,6 +739,7 @@ function ScreenPanel({
     streamRef.current = null;
     if (videoRef.current) videoRef.current.srcObject = null;
     lastSigRef.current = null;
+    sameSinceRef.current = null;
     setSharing(false);
   };
 

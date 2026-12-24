@@ -94,7 +94,25 @@ export type RemarkResult = {
   skip?: boolean;
   /** 提问 / 搭话 / 提示 — how the friend chose to speak about this screen. */
   intent?: RemarkIntent;
+  /** Search query the model wants before it can say something reliable. */
+  searchQuery?: string;
+  /** Game name recognised on the screen, if any (sedimented as a memory). */
+  game?: string;
 };
+
+export type PacingRemark = { role: string; text: string; intent?: string | null };
+
+/**
+ * How many of the last `limit` agent lines were questions (intent "ask" or a
+ * trailing question mark) — the friend should not ask question after question.
+ */
+export function countRecentAsks(remarks: PacingRemark[], limit = 3): number {
+  const agentLines = remarks.filter((remark) => remark.role === "agent");
+  const recent = agentLines.slice(-limit);
+  return recent.filter(
+    (remark) => remark.intent === "ask" || /[?？]\s*$/.test(remark.text.trim()),
+  ).length;
+}
 
 /** Accept either a JSON object or plain text from the model (screen remarks). */
 export function parseRemark(raw: string): RemarkResult {
@@ -132,6 +150,9 @@ export function parseRemark(raw: string): RemarkResult {
       intentRaw === "ask" || intentRaw === "hint" || intentRaw === "note"
         ? intentRaw
         : undefined;
+    const searchQuery = cleanNullableText(record.searchQuery) ?? undefined;
+    const gameRaw = cleanNullableText(record.game);
+    const game = gameRaw ? gameRaw.slice(0, 24) : undefined;
     if (remark) {
       return {
         remark,
@@ -140,6 +161,8 @@ export function parseRemark(raw: string): RemarkResult {
         ...(activity ? { activity } : {}),
         ...(focus ? { focus } : {}),
         ...(intent ? { intent } : {}),
+        ...(searchQuery ? { searchQuery } : {}),
+        ...(game ? { game } : {}),
       };
     }
   }

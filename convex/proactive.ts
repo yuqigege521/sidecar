@@ -340,6 +340,76 @@ export const suggestNow = action({
 });
 
 /**
+ * Idle game chat: the user has fresh screen activity (they're playing /
+ * watching something) but has gone quiet. Open a natural line about what
+ * they're doing — a curious question about the screen, or a fitting remark —
+ * instead of waiting for the 30-minute check-in cron.
+ */
+export const gameChatTick = internalAction({
+  args: {},
+  handler: async (ctx) => {
+    const users = await ctx.runQuery(internal.users.listUsersInternal, {});
+    const now = Date.now();
+    let delivered = 0;
+    for (const user of users) {
+      if (delivered >= 3) break;
+      if (user.proactiveEnabled === false) continue;
+      if (inQuietHours(user, now)) continue;
+      // Don't pile onto a recent proactive line.
+      if (user.lastProactiveAt && now - user.lastProactiveAt < 8 * 60_000) continue;
+      const session = await ctx.runQuery(
+        internal.sidecar.getLatestLiveSessionInternal,
+        { userId: user._id },
+      );
+      if (!session) continue;
+      // They must be actively doing something on screen (fresh activity label).
+      const info: { activity: string; takenAt: number } | null =
+        await ctx.runQuery(internal.sidecar.latestActivityInfoInternal, {
+          sessionId: session._id,
+        });
+      if (!info || now - info.takenAt > 8 * 60_000) continue;
+      // Not in the middle of a conversation.
+      const lastUser = await ctx.runQuery(
+        internal.sidecar.lastUserRemarkAtInternal,
+        { sessionId: session._id },
+      );
+      if (lastUser && now - lastUser < 3 * 60_000) continue;
+      // The friend itself hasn't spoken for a while.
+      const lastAgent = await ctx.runQuery(
+        internal.sidecar.lastAgentRemarkAtInternal,
+        { sessionId: session._id },
+      );
+      if (lastAgent && now - lastAgent < 12 * 60_000) continue;
+      try {
+        const memories = await gatherMemoryLines(ctx, user._id);
+        const recent = await recentChat(ctx, session._id);
+        const result = await composeProactive(ctx, {
+          persona: session.persona,
+          memories,
+          activity: info.activity,
+          recent,
+          hint: `用户正在${info.activity}，有一阵没说话了。顺着这个画面自然地开一句：可以问一个关于画面的好奇问题，或者一句应景的话；别重复最近说过的。`,
+          namespace: user._id,
+          model: getChatModel(),
+        });
+        await ctx.runMutation(internal.sidecar.addAgentRemark, {
+          sessionId: session._id,
+          kind: "proactive",
+          text: result.text,
+          tags: result.usedSearch ? ["主动", "游戏", "联网"] : ["主动", "游戏"],
+        });
+        await ctx.runMutation(internal.users.markProactive, {
+          userId: user._id,
+        });
+        delivered++;
+      } catch (error) {
+        console.log("idle game chat failed for user:", describeError(error));
+      }
+    }
+  },
+});
+
+/**
  * Cron tick: for users with proactive check-ins on and whose cadence is due,
  * come up with a topic (memory-driven, optionally Firecrawl-backed) and say it.
  */

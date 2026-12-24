@@ -67,3 +67,19 @@ export async function frameSignature(blob: Blob): Promise<string | null> {
     return null;
   }
 }
+
+/** After this long of an unchanged screen, send one frame anyway (stuck check). */
+export const STUCK_RECHECK_MS = 120_000;
+
+/**
+ * True once the same screen has persisted for `intervalMs` — the cadence has
+ * been skipping identical frames, so this is the moment to look once more
+ * (the model is told it's a stuck screen and asked for a hint or a skip).
+ */
+export function stuckRecheckDue(
+  sameSince: number | null,
+  now: number,
+  intervalMs: number = STUCK_RECHECK_MS,
+): boolean {
+  return sameSince !== null && now - sameSince >= intervalMs;
+}

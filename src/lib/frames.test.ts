@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { averageHash, hashDistance, isNearDuplicate } from "./frames";
+import {
+  averageHash,
+  hashDistance,
+  isNearDuplicate,
+  STUCK_RECHECK_MS,
+  stuckRecheckDue,
+} from "./frames";
 
 describe("averageHash", () => {
   it("marks pixels brighter than the mean with 1", () => {
@@ -54,5 +60,19 @@ describe("isNearDuplicate", () => {
   it("empty signatures are never duplicates", () => {
     expect(isNearDuplicate("", base)).toBe(false);
     expect(isNearDuplicate(base, "")).toBe(false);
+  });
+});
+
+describe("stuckRecheckDue", () => {
+  it("is false until the same screen has lasted the interval", () => {
+    expect(stuckRecheckDue(null, 1_000_000)).toBe(false);
+    expect(stuckRecheckDue(1000, 1000 + STUCK_RECHECK_MS - 1)).toBe(false);
+    expect(stuckRecheckDue(1000, 1000 + STUCK_RECHECK_MS)).toBe(true);
+    expect(stuckRecheckDue(1000, 1000 + STUCK_RECHECK_MS * 2)).toBe(true);
+  });
+
+  it("honours a custom interval", () => {
+    expect(stuckRecheckDue(0, 5_000, 10_000)).toBe(false);
+    expect(stuckRecheckDue(0, 10_000, 10_000)).toBe(true);
   });
 });

@@ -11,6 +11,15 @@ crons.interval(
   {},
 );
 
+// While the user is quietly playing (fresh screen activity, no chat),
+// naturally open a game-related line every few minutes.
+crons.interval(
+  "idle game chat",
+  { minutes: 5 },
+  internal.proactive.gameChatTick,
+  {},
+);
+
 // Screenshots only live for a day: purge files + rows older than the window.
 crons.interval(
   "purge old screenshots",

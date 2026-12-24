@@ -741,6 +741,79 @@ describe("renameSession + addMemory", () => {
   });
 });
 
+describe("idle game chat queries", () => {
+  it("latestActivityInfoInternal returns the freshest activity with its timestamp", async () => {
+    const t = makeT();
+    const userId = await makeUser(t, "dev-gameinfo", "阿泽");
+    const sessionId = await makeSession(t, userId);
+    expect(
+      await t.query(internal.sidecar.latestActivityInfoInternal, { sessionId }),
+    ).toBeNull();
+    const takenAt = Date.now() - 60_000;
+    const snapshotId = await t.run(async (ctx) =>
+      ctx.db.insert("snapshots", {
+        sessionId,
+        storageId: await ctx.storage.store(new Blob(["a"], { type: "image/jpeg" })),
+        takenAt,
+      }),
+    );
+    await t.mutation(internal.sidecar.setSnapshotActivity, {
+      snapshotId,
+      activity: "在玩《英雄联盟》",
+    });
+    const info = await t.query(internal.sidecar.latestActivityInfoInternal, {
+      sessionId,
+    });
+    expect(info).toEqual({ activity: "在玩《英雄联盟》", takenAt });
+    // Activity older than 20 minutes is stale.
+    const stale = await t.run(async (ctx) => {
+      const sid = await ctx.db.insert("snapshots", {
+        sessionId: await ctx.db.insert("sessions", {
+          title: "旧",
+          persona: "friend",
+          status: "live",
+          threadId: "thread-stale",
+          startedAt: Date.now(),
+          userId,
+        }),
+        storageId: await ctx.storage.store(new Blob(["b"], { type: "image/jpeg" })),
+        takenAt: Date.now() - 30 * 60_000,
+        activity: "在玩《原神》",
+      });
+      const row = await ctx.db.get(sid);
+      return row!.sessionId;
+    });
+    expect(
+      await t.query(internal.sidecar.latestActivityInfoInternal, {
+        sessionId: stale,
+      }),
+    ).toBeNull();
+  });
+
+  it("lastAgentRemarkAtInternal returns the newest agent line time, skipping errors", async () => {
+    const t = makeT();
+    const userId = await makeUser(t, "dev-gameinfo2", "阿泽");
+    const sessionId = await makeSession(t, userId);
+    expect(
+      await t.query(internal.sidecar.lastAgentRemarkAtInternal, { sessionId }),
+    ).toBeNull();
+    await t.mutation(internal.sidecar.addUserRemark, { sessionId, text: "在吗" });
+    expect(
+      await t.query(internal.sidecar.lastAgentRemarkAtInternal, { sessionId }),
+    ).toBeNull();
+    await t.mutation(internal.sidecar.addAgentRemark, {
+      sessionId,
+      kind: "reply",
+      text: "在的",
+      tags: [],
+    });
+    const at = await t.query(internal.sidecar.lastAgentRemarkAtInternal, {
+      sessionId,
+    });
+    expect(typeof at).toBe("number");
+  });
+});
+
 describe("screen line intent", () => {
   it("addAgentRemark stores ask/hint intent and listRemarks returns it", async () => {
     const t = makeT();
