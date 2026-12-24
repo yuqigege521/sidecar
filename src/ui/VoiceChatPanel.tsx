@@ -7,6 +7,7 @@ import { api } from "../../convex/_generated/api";
 import { type Id } from "../../convex/_generated/dataModel";
 import { downsampleToInt16 } from "../lib/audio";
 import { t } from "../lib/i18n";
+import { TurnAggregator } from "../lib/utterance";
 import { stopSpeaking, isSelfEcho } from "../lib/speech";
 import { PERSONA_PAL, type PersonaId } from "./personas";
 import {
@@ -49,6 +50,7 @@ export function VoiceChatPanel({
   const [status, setStatus] = useState<VoiceStatus>("idle");
   const [caption, setCaption] = useState("");
   const [heardCount, setHeardCount] = useState(0);
+  const [waitingForMore, setWaitingForMore] = useState(false);
   const stopRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
@@ -93,11 +95,42 @@ export function VoiceChatPanel({
         sample_rate: String(VOICE_SAMPLE_RATE),
         encoding: "pcm_s16le",
         speech_model: "assemblyai-stt-3-7-realtime-agent",
+        // Check endpoints a little later, and let an unfinished thought survive
+        // a longer pause. The client adds a final aggregation grace period.
+        min_turn_silence: "700",
+        max_turn_silence: "1600",
       });
       const ws = new WebSocket(`${ASSEMBLYAI_WS_URL}?${params.toString()}`);
       ws.binaryType = "arraybuffer";
 
-      const sentTurns = new Set<number>();
+      const bargedInTurns = new Set<number>();
+      const aggregator = new TurnAggregator({
+        delayMs: 1800,
+        isEcho: isSelfEcho,
+        onChange: (text, waiting) => {
+          setCaption(text);
+          setWaitingForMore(waiting);
+        },
+        onReady: (text) => {
+          setCaption("");
+          setWaitingForMore(false);
+          setHeardCount((count) => count + 1);
+          void ask({ sessionId, text, spoken: true }).catch((error) =>
+            onToast(t("发送失败：{0}", errorMessage(error))),
+          );
+        },
+        onIgnored: (kind, pending) => {
+          if (pending) {
+            setCaption(pending);
+          } else {
+            setCaption(
+              kind === "filler"
+                ? t("（听到一声附和，不会单独回复）")
+                : t("（听到的是我自己的声音，已忽略）"),
+            );
+          }
+        },
+      });
       let stopped = false;
       let pendingChunks: Int16Array[] = [];
       let pendingSamples = 0;
@@ -132,6 +165,7 @@ export function VoiceChatPanel({
           // already closed
         }
         stopRef.current = null;
+        aggregator.clear();
       };
       stopRef.current = teardown;
 
@@ -165,31 +199,21 @@ export function VoiceChatPanel({
           };
           if (msg.type === "Begin") {
             setStatus("listening");
-          } else if (msg.type === "SpeechStarted") {
-            // Barge-in: the user started talking, so stop the agent's voice.
-            stopSpeaking();
           } else if (msg.type === "Turn") {
-            if (typeof msg.transcript === "string") setCaption(msg.transcript);
-            if (
-              msg.end_of_turn &&
-              typeof msg.transcript === "string" &&
-              msg.transcript.trim()
-            ) {
-              const order = typeof msg.turn_order === "number" ? msg.turn_order : -1;
-              if (!sentTurns.has(order)) {
-                sentTurns.add(order);
-                if (isSelfEcho(msg.transcript)) {
-                  // The mic picked up the agent's own voice: don't reply to it.
-                  setCaption(t("（听到的是我自己的声音，已忽略）"));
-                } else {
-                  setHeardCount((count) => count + 1);
-                  void ask({
-                    sessionId,
-                    text: msg.transcript.trim(),
-                    spoken: true,
-                  }).catch((error) => onToast(t("发送失败：{0}", errorMessage(error))));
-                }
-              }
+            const transcript = msg.transcript?.trim() ?? "";
+            if (!transcript) return;
+            const order = typeof msg.turn_order === "number" ? msg.turn_order : -1;
+            const kind = aggregator.accept({
+              order,
+              text: transcript,
+              final: Boolean(msg.end_of_turn),
+            });
+            // Wait for an actual substantive transcription before treating this
+            // as barge-in. SpeechStarted can also be caused by our own speaker;
+            // transcriptions known to be echo (and lone fillers) never interrupt.
+            if (kind === "speech" && !bargedInTurns.has(order)) {
+              bargedInTurns.add(order);
+              stopSpeaking();
             }
           } else if (msg.type === "Termination") {
             teardown();
@@ -226,9 +250,10 @@ export function VoiceChatPanel({
   // Ending the conversation stops the microphone stream too.
   useEffect(() => {
     if (live) return;
-    stopRef.current?.();
-    setStatus("idle");
-    stopSpeaking();
+    // Synchronize the microphone lifecycle after the live→ended transition;
+    // keep React state updates outside this effect's synchronous render path.
+    const timer = window.setTimeout(stop, 0);
+    return () => window.clearTimeout(timer);
   }, [live]);
 
   // One-click voice: when the user came here via “语音开聊”, start listening.
@@ -295,7 +320,9 @@ export function VoiceChatPanel({
                   : t("点下面的按钮，直接开口和它说话。")}
           </p>
           <p className="mt-1 text-[11px] text-[#9a958a]">
-            {t("已听到 {0} 句 · 实时识别 AssemblyAI · 你一开口就会打断它 · 外放建议戴耳机", heardCount)}
+            {waitingForMore
+              ? t("停顿中…继续说，会把这几句一起发送")
+              : t("已听到 {0} 句 · 说完会稍等一下，继续说的内容会自动合并", heardCount)}
           </p>
         </div>
         <div className="flex items-center gap-3">

@@ -20,6 +20,9 @@ export const LANGUAGES: ReadonlyArray<{ id: Lang; label: string }> = [
 /** Chinese source → English. `{0}`-style slots are filled in by t(). */
 const EN: Record<string, string> = {
   "老友": "Buddy",
+  "（听到一声附和，不会单独回复）": "(Heard an acknowledgement — no separate reply)",
+  "停顿中…继续说，会把这几句一起发送": "Settling… keep speaking; these chunks will be sent together",
+  "已听到 {0} 句 · 说完会稍等一下，继续说的内容会自动合并": "{0} heard · a short pause lets you add more before it replies",
   "陪你玩、什么都聊，好奇你在干嘛": "Plays along, talks about anything, curious what you're up to",
   "损友": "Roaster",
   "嘴替吐槽，损但不恶毒": "Says what you're thinking — teasing, never mean",

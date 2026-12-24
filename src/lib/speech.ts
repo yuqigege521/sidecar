@@ -18,19 +18,29 @@ let currentAudio: HTMLAudioElement | null = null;
 
 let speakSeq = 0;
 
-// What the agent last said out loud + when it last spoke, so the open mic's
-// transcriptions can be checked against it (self-echo filter).
-let lastSpokenText = "";
+// Keep several recent sentences: playback can take much longer than a simple
+// four-second window, and each sentence overwrites the previous one.
+let recentSpoken: { text: string; at: number }[] = [];
 
 let lastSpokenAt = 0;
 
-const ECHO_WINDOW_MS = 4000;
+const QUIET_ECHO_WINDOW_MS = 4000;
+const ACTIVE_ECHO_WINDOW_MS = 30000;
 
 /** True when a fresh transcript is probably the agent's own voice. */
 export function isSelfEcho(transcript: string): boolean {
+  const now = Date.now();
+  recentSpoken = recentSpoken.filter((item) => now - item.at < 60000);
+  const playing =
+    currentAudio !== null ||
+    speechDraining ||
+    (typeof window !== "undefined" &&
+      "speechSynthesis" in window &&
+      window.speechSynthesis.speaking);
+  const windowMs = playing ? ACTIVE_ECHO_WINDOW_MS : QUIET_ECHO_WINDOW_MS;
   return (
-    Date.now() - lastSpokenAt < ECHO_WINDOW_MS &&
-    looksLikeEcho(transcript, lastSpokenText)
+    now - lastSpokenAt < windowMs &&
+    recentSpoken.some((item) => looksLikeEcho(transcript, item.text))
   );
 }
 
@@ -68,22 +78,7 @@ export function waitForAudio(
 ): Promise<"ended" | "error" | "stopped"> {
   return new Promise((resolve) => {
     let settled = false;
-    let timer: number | undefined;
-    const finish = (result: "ended" | "error" | "stopped") => {
-      if (settled) return;
-      settled = true;
-      if (timer !== undefined) window.clearInterval(timer);
-      resolve(result);
-    };
-    audio.onended = () => {
-      if (currentAudio === audio) currentAudio = null;
-      finish("ended");
-    };
-    audio.onerror = () => {
-      if (currentAudio === audio) currentAudio = null;
-      finish("error");
-    };
-    timer = window.setInterval(() => {
+    const timer = window.setInterval(() => {
       if (seq !== speakSeq) {
         try {
           audio.pause();
@@ -93,6 +88,21 @@ export function waitForAudio(
         finish("stopped");
       }
     }, 150);
+    const finish = (result: "ended" | "error" | "stopped") => {
+      if (settled) return;
+      settled = true;
+      if (timer !== undefined) window.clearInterval(timer);
+      resolve(result);
+    };
+    audio.onended = () => {
+      if (currentAudio === audio) currentAudio = null;
+      lastSpokenAt = Date.now();
+      finish("ended");
+    };
+    audio.onerror = () => {
+      if (currentAudio === audio) currentAudio = null;
+      finish("error");
+    };
     void audio.play().catch(() => finish("error"));
   });
 }
@@ -104,7 +114,8 @@ export function waitForAudio(
  * sentence plays while the rest are still synthesizing.
  */
 export async function speakNow(text: string, persona: PersonaId, tts?: TtsSpeak) {
-  lastSpokenText = text;
+  recentSpoken.push({ text, at: Date.now() });
+  recentSpoken = recentSpoken.slice(-8);
   lastSpokenAt = Date.now();
   const seq = speakSeq;
   const style =
@@ -122,7 +133,9 @@ export async function speakNow(text: string, persona: PersonaId, tts?: TtsSpeak)
       );
       // If we bail out on one failed sentence, the other requests may still
       // reject later; swallow those so they don't surface as unhandled.
-      requests.forEach((request) => request.catch(() => undefined));
+      requests.forEach((request) => {
+        void request.catch(() => undefined);
+      });
       for (let index = 0; index < sentences.length; index++) {
         let result: { url: string | null };
         try {

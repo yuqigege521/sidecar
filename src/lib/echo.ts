@@ -17,9 +17,9 @@ export function looksLikeEcho(transcript: string, spoken: string): boolean {
   const t = normalizeSpeech(transcript);
   const s = normalizeSpeech(spoken);
   if (!t || !s) return false;
-  if (s.includes(t) || t.includes(s)) return true;
   const chars = Array.from(t);
   if (chars.length < 2) return false;
+  if (s.includes(t) || t.includes(s)) return true;
   const set = new Set(Array.from(s));
   const hit = chars.filter((ch) => set.has(ch)).length;
   return hit / chars.length >= 0.8;

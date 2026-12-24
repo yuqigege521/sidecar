@@ -64,11 +64,18 @@ function chromePath() {
   return hit;
 }
 
-async function launch() {
+async function launch(withFakeAudio = false) {
   return puppeteer.launch({
     executablePath: chromePath(),
     headless: HEADED ? false : "new",
-    args: ["--no-first-run", "--disable-gpu", "--window-size=1440,1000"],
+    args: [
+      "--no-first-run",
+      "--disable-gpu",
+      "--window-size=1440,1000",
+      ...(withFakeAudio
+        ? ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"]
+        : []),
+    ],
     defaultViewport: { width: 1440, height: 1000 },
   });
 }
@@ -160,6 +167,39 @@ async function checkGate() {
 // ---------------------------------------------------------------------------
 // 2. Device-mode flow on a local vite server (no WorkOS client id)
 // ---------------------------------------------------------------------------
+async function installStreamingMock(page) {
+  await page.evaluateOnNewDocument(() => {
+    const NativeWebSocket = window.WebSocket;
+    class FakeStreamingSocket {
+      constructor() {
+        this.readyState = 0;
+        this.binaryType = "blob";
+        this.onmessage = null;
+        this.onclose = null;
+        this.onerror = null;
+        window.__sidecarStt = this;
+        setTimeout(() => { this.readyState = 1; }, 20);
+      }
+      send() {}
+      close() {
+        this.readyState = 3;
+        if (this.onclose) this.onclose({});
+      }
+      emit(message) {
+        if (this.onmessage) this.onmessage({ data: JSON.stringify(message) });
+      }
+    }
+    window.WebSocket = new Proxy(NativeWebSocket, {
+      construct(target, args, receiver) {
+        if (String(args[0]).startsWith("wss://streaming.assemblyai.com/")) {
+          return new FakeStreamingSocket();
+        }
+        return Reflect.construct(target, args, receiver);
+      },
+    });
+  });
+}
+
 async function startDevServer() {
   const envFile = path.join(ROOT, ".env.devicemode.local");
   // An empty VITE_WORKOS_CLIENT_ID switches the app to device-mode sign-in.
@@ -217,7 +257,7 @@ async function startDevServer() {
 async function checkDeviceFlow() {
   console.log("\n== device-mode flow (local vite) ==");
   const stop = await startDevServer();
-  const browser = await launch();
+  const browser = await launch(true);
   try {
     const page = await browser.newPage();
     const errors = watchErrors(page);
@@ -230,6 +270,7 @@ async function checkDeviceFlow() {
         // ignore
       }
     }, deviceId);
+    await installStreamingMock(page);
     await page.goto(DEV_URL, { waitUntil: "networkidle2", timeout: 60000 });
     await sleep(2500);
 
@@ -262,8 +303,62 @@ async function checkDeviceFlow() {
       return;
     }
 
-    // Start a chat (type mode) and send one message.
-    const started = await clickButtonText(page, "打字聊天 →");
+    // Start voice, then feed it deterministic STT frames. A pause must not
+    // immediately become a separate user bubble or a new model request.
+    const voiceStarted = await clickButtonText(page, "语音开聊");
+    check("voice chat opens", voiceStarted);
+    let socketReady = false;
+    for (let i = 0; i < 30; i++) {
+      await sleep(500);
+      socketReady = await page.evaluate(() => Boolean(window.__sidecarStt?.readyState === 1));
+      if (socketReady) break;
+    }
+    check("streaming STT connected (deterministic mock)", socketReady);
+    if (socketReady) {
+      const emit = async (order, transcript, final) => page.evaluate(({ order, transcript, final }) => {
+        window.__sidecarStt.emit({ type: "Turn", turn_order: order, transcript, end_of_turn: final });
+      }, { order, transcript, final });
+      const userBubbles = () => page.evaluate(() =>
+        [...document.querySelectorAll('.justify-end .bg-\\[\\#101114\\]')].map((node) => node.textContent),
+      );
+      await page.evaluate(() => window.__sidecarStt.emit({ type: "Begin" }));
+      await emit(0, "我想知道关于 AI 的新闻", true);
+      await sleep(700);
+      let bubbles = await userBubbles();
+      check("a pause does not send an early reply", bubbles.length === 0, JSON.stringify(bubbles));
+      check("settling state is visible", (await bodyText(page)).includes("停顿中…继续说"));
+
+      await emit(1, "都有什么呢？", false);
+      await sleep(350);
+      await emit(1, "都有什么呢？", true);
+      await sleep(900);
+      bubbles = await userBubbles();
+      check("continued speech still stays unsent", bubbles.length === 0);
+      let combined = false;
+      for (let i = 0; i < 25; i++) {
+        await sleep(300);
+        bubbles = await userBubbles();
+        if (bubbles.some((text) => text.includes("我想知道关于 AI 的新闻") && text.includes("都有什么呢？"))) {
+          combined = true;
+          break;
+        }
+      }
+      check("short-pause fragments are merged into one message", combined, JSON.stringify(bubbles));
+
+      const beforeFillers = bubbles.length;
+      await emit(2, "嗯。", true);
+      await emit(3, "嗯。", true);
+      await sleep(2200);
+      bubbles = await userBubbles();
+      check("lone fillers do not become questions", bubbles.length === beforeFillers && !bubbles.some((text) => /^嗯[。.!！]*$/.test(text)), JSON.stringify(bubbles));
+      await clickButtonText(page, "结束语音");
+      await sleep(400);
+    }
+
+    // The merged message may already be answered; typed chat stays usable in
+    // the very same session. Only click the landing action if we're not here.
+    const chatAlreadyOpen = /实时聊天|聊天记录/.test(await bodyText(page));
+    const started = chatAlreadyOpen || (await clickButtonText(page, "打字聊天 →"));
     await settle(page, 2500);
     text = await bodyText(page);
     check("chat view opens", started && /实时聊天|聊天记录/.test(text));
@@ -304,11 +399,20 @@ async function checkDeviceFlow() {
       await clickButtonText(page, "删");
       await sleep(600);
       await clickButtonText(page, "确认删");
-      await settle(page, 1800);
-      const afterDelete = await bodyText(page);
+      let deleted = false;
+      let afterDelete = "";
+      for (let i = 0; i < 30; i++) {
+        await sleep(500);
+        afterDelete = await bodyText(page);
+        if (afterDelete.includes("还没有对话") || afterDelete.includes("这场对话已删除")) {
+          deleted = true;
+          break;
+        }
+      }
       check(
         "test conversation deleted",
-        afterDelete.includes("还没有对话") || afterDelete.includes("已删除"),
+        deleted,
+        deleted ? undefined : afterDelete.slice(-500),
       );
       await page.screenshot({ path: path.join(OUT_DIR, "device-after-delete.png") });
     }
