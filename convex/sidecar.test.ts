@@ -1274,6 +1274,32 @@ describe("look budget brake", () => {
     expect(stored.blob).toBeNull();
   });
 
+  it("pulls the brake on the estimated-cost cap even with looks left on the count", async () => {
+    const t = makeT();
+    const userId = await makeUser(t, "dev-budget-cost", "阿泽");
+    const sessionId = await makeSession(t, userId);
+    // One recent look whose tokens cost about the whole hourly cap ($0.30):
+    // 1M fresh input tokens at $0.30/M.
+    await t.run(async (ctx) => {
+      await ctx.db.insert("usageEvents", {
+        userId,
+        sessionId,
+        kind: "look",
+        inputTokens: 1_000_000,
+        outputTokens: 0,
+        at: Date.now(),
+      });
+    });
+    const spend = await t.query(internal.usage.lookSpendInternal, { userId });
+    expect(spend.estCostUsd).toBeGreaterThanOrEqual(0.3);
+    const storageId = await t.run((ctx) =>
+      ctx.storage.store(new Blob(["z"], { type: "image/jpeg" })),
+    );
+    const res = await t.action(api.sidecar.look, { sessionId, storageId });
+    expect(res.overBudget).toBe(true);
+    expect(res.snapshotId).toBeNull();
+  });
+
   it("snapshots older than an hour do not count and a look within budget goes through", async () => {
     const t = makeT();
     const userId = await makeUser(t, "dev-budget2", "阿泽");

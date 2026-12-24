@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  TTS_PRICING,
   dayStartUtc,
   estimateLlmCostUsd,
+  estimateTtsCostUsd,
   isLlmKind,
+  lookSpendInHour,
   summarizeEvents,
   summarizeUsage,
   type UsageEventLike,
@@ -72,6 +75,8 @@ describe("summarizeEvents", () => {
       ttsChars: 0,
       sttCalls: 0,
       searches: 0,
+      estTtsCostUsd: 0,
+      estTotalUsd: 0,
     });
   });
 
@@ -82,6 +87,61 @@ describe("summarizeEvents", () => {
     for (const kind of ["tts", "stt", "search", "whatever"]) {
       expect(isLlmKind(kind)).toBe(false);
     }
+  });
+});
+
+describe("estimateTtsCostUsd", () => {
+  it("prices synthesized characters per 1,000 chars", () => {
+    expect(estimateTtsCostUsd(1000)).toBeCloseTo(TTS_PRICING.usdPerThousandChars, 6);
+    expect(estimateTtsCostUsd(2500)).toBeCloseTo(2.5 * TTS_PRICING.usdPerThousandChars, 6);
+    expect(estimateTtsCostUsd(0)).toBe(0);
+    expect(estimateTtsCostUsd(-10)).toBe(0);
+    expect(estimateTtsCostUsd(NaN)).toBe(0);
+  });
+
+  it("summarizeEvents adds the TTS estimate to estTotalUsd", () => {
+    const totals = summarizeEvents([
+      { kind: "chat", inputTokens: 1000, outputTokens: 500, at: NOW },
+      { kind: "tts", chars: 2000, at: NOW },
+    ]);
+    const llm = estimateLlmCostUsd(1000, 500, 0);
+    const tts = estimateTtsCostUsd(2000);
+    expect(totals.estCostUsd).toBeCloseTo(llm, 6);
+    expect(totals.estTtsCostUsd).toBeCloseTo(tts, 6);
+    expect(totals.estTotalUsd).toBeCloseTo(llm + tts, 6);
+  });
+});
+
+describe("lookSpendInHour", () => {
+  const look = (at: number, inputTokens = 2500, outputTokens = 60): UsageEventLike => ({
+    kind: "look",
+    inputTokens,
+    outputTokens,
+    at,
+  });
+
+  it("sums the estimated LLM cost of looks in the rolling hour only", () => {
+    const spend = lookSpendInHour(
+      [
+        look(NOW - 10 * 60_000),
+        look(NOW - 30 * 60_000, 3000, 80),
+        look(NOW - 61 * 60_000), // outside the hour
+        { kind: "chat", inputTokens: 9999, outputTokens: 999, at: NOW }, // other kind
+      ],
+      NOW,
+    );
+    expect(spend.looks).toBe(2);
+    expect(spend.estCostUsd).toBeCloseTo(
+      estimateLlmCostUsd(2500, 60, 0) + estimateLlmCostUsd(3000, 80, 0),
+      6,
+    );
+  });
+
+  it("counts looks without token data at zero cost and is empty-safe", () => {
+    expect(
+      lookSpendInHour([{ kind: "look", at: NOW - 1000 }], NOW),
+    ).toEqual({ looks: 1, estCostUsd: 0 });
+    expect(lookSpendInHour([], NOW)).toEqual({ looks: 0, estCostUsd: 0 });
   });
 });
 

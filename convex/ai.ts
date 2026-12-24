@@ -18,6 +18,7 @@ import {
 import { mergeMemoryLines, relatedMemoryLines } from "./memoryText";
 import { withLanguage } from "./lang";
 import { trackUsage } from "./usageTrack";
+import { reportServerError } from "./errorTrack";
 import type { Id } from "./_generated/dataModel";
 
 type Persona = "friend" | "roast" | "commentator" | "coach";
@@ -227,6 +228,12 @@ export const greet = internalAction({
         });
       }
     } catch (error) {
+      await reportServerError(ctx, {
+        userId: session.userId,
+        sessionId,
+        where: "ai.greet",
+        error,
+      });
       await ctx.runMutation(internal.sidecar.addAgentRemark, {
         sessionId,
         kind: "greeting",
@@ -499,6 +506,12 @@ export const reactToSnapshot = internalAction({
         ...(parsed.intent ? { intent: parsed.intent } : {}),
       });
     } catch (error) {
+      await reportServerError(ctx, {
+        userId: session.userId,
+        sessionId: args.sessionId,
+        where: "ai.reactToSnapshot",
+        error,
+      });
       await ctx.runMutation(internal.sidecar.addAgentRemark, {
         sessionId: args.sessionId,
         kind: "remark",
@@ -767,6 +780,12 @@ export const replyToUser = internalAction({
         }
       }
     } catch (error) {
+      await reportServerError(ctx, {
+        userId: session.userId,
+        sessionId: args.sessionId,
+        where: "ai.replyToUser",
+        error,
+      });
       await ctx.runMutation(internal.sidecar.addAgentRemark, {
         sessionId: args.sessionId,
         kind: "reply",
@@ -838,6 +857,12 @@ export const summarizeSession = internalAction({
         tags: [],
       });
     } catch (error) {
+      await reportServerError(ctx, {
+        userId: session.userId,
+        sessionId,
+        where: "ai.summarizeSession",
+        error,
+      });
       await ctx.runMutation(internal.sidecar.addAgentRemark, {
         sessionId,
         kind: "summary",

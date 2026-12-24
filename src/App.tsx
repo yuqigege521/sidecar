@@ -3245,6 +3245,7 @@ function ProfileView({
 }) {
   void onToast;
   const usage = useQuery(api.usage.summary, { userId: user._id });
+  const errors = useQuery(api.errors.recent, { userId: user._id });
   const tzLabel = (() => {
     if (typeof user.tzOffsetMinutes !== "number") return t("时区未记录");
     const hours = -user.tzOffsetMinutes / 60;
@@ -3252,7 +3253,15 @@ function ProfileView({
     return `UTC${sign}${Number.isInteger(hours) ? hours : hours.toFixed(1)}`;
   })();
   const lookPercent = usage
-    ? Math.min(100, Math.round((usage.looksLastHour / Math.max(1, usage.lookBudget)) * 100))
+    ? Math.min(
+        100,
+        Math.max(
+          Math.round((usage.looksLastHour / Math.max(1, usage.lookBudget)) * 100),
+          Math.round(
+            (usage.lookSpend.estCostUsd / Math.max(0.01, usage.lookBudgetUsd)) * 100,
+          ),
+        ),
+      )
     : 0;
 
   return (
@@ -3288,9 +3297,18 @@ function ProfileView({
               <div key={label} className="card p-4 sm:p-5">
                 <p className="text-[11px] tracking-wide text-[#9a958a]">{label}</p>
                 <p className="mt-1 font-mono text-2xl font-bold text-[#101114]">
-                  {formatUsd(totals.estCostUsd)}
+                  {formatUsd(totals.estTotalUsd)}
                 </p>
-                <p className="mt-0.5 text-[11px] text-[#7c8088]">{t("模型费用（估算）")}</p>
+                <p className="mt-0.5 text-[11px] text-[#7c8088]">
+                  {t("估算费用（模型 + 朗读）")}
+                </p>
+                <p className="mt-1 text-[10px] text-[#9a958a]">
+                  {t(
+                    "模型 {0} · 朗读 {1}",
+                    formatUsd(totals.estCostUsd),
+                    formatUsd(totals.estTtsCostUsd),
+                  )}
+                </p>
                 <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] text-[#5b5e66]">
                   <dt>{t("模型调用")}</dt>
                   <dd className="text-right font-medium text-[#101114]">
@@ -3313,7 +3331,12 @@ function ProfileView({
             <div className="flex items-center justify-between gap-3">
               <p className="text-sm font-bold text-[#101114]">{t("看屏额度")}</p>
               <p className="text-[11px] text-[#7c8088]">
-                {t("最近 1 小时 {0} / {1} 次", usage.looksLastHour, usage.lookBudget)}
+                {t(
+                  "最近 1 小时 {0} / {1} 次 · 估算 {2}",
+                  usage.looksLastHour,
+                  usage.lookBudget,
+                  formatUsd(usage.lookSpend.estCostUsd),
+                )}
               </p>
             </div>
             <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[#efeae1]">
@@ -3323,7 +3346,11 @@ function ProfileView({
               />
             </div>
             <p className="mt-2 text-[11px] text-[#9a958a]">
-              {t("一小时里看屏幕的次数到上限后，自动抓拍会歇 5 分钟再继续。")}
+              {t(
+                "一小时里看屏幕的次数到上限（{0} 次）或估算费用到上限（{1}）后，自动抓拍会歇 5 分钟再继续。",
+                usage.lookBudget,
+                formatUsd(usage.lookBudgetUsd),
+              )}
             </p>
           </section>
 
@@ -3406,10 +3433,41 @@ function ProfileView({
             )}
           </section>
 
+          <section className="card mt-4 p-4 sm:p-5" aria-label={t("最近出错")}>
+            <p className="text-sm font-bold text-[#101114]">{t("最近出错")}</p>
+            {errors === undefined ? (
+              <p className="mt-2 text-[12px] text-[#8a867c]">{t("在读了…")}</p>
+            ) : errors.length === 0 ? (
+              <p className="mt-2 text-[12px] text-[#8a867c]">
+                {t("这 7 天没有出错记录。")}
+              </p>
+            ) : (
+              <ul className="mt-2 flex flex-col gap-1.5 text-[12px] text-[#4b4f57]">
+                {errors.map((err) => (
+                  <li
+                    key={err._id}
+                    className="border-b border-[#f1ede5] pb-1.5 last:border-b-0 last:pb-0"
+                  >
+                    <span className="block break-words text-[#101114]">{err.message}</span>
+                    <span className="mt-0.5 block font-mono text-[11px] text-[#8a867c]">
+                      {err.source === "client" ? t("浏览器") : t("服务器")} · {err.where} ·{" "}
+                      {new Date(err.at).toLocaleString(langTag(), {
+                        month: "numeric",
+                        day: "numeric",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
           <p className="mt-5 text-[11px] leading-relaxed text-[#9a958a]">
             {t("模型费用是估算：按 {0} 的输入 ${1}/M、缓存输入 ${2}/M、输出 ${3}/M 计算，实际以服务商账单为准。", usage.pricing.model, usage.pricing.inputPerMillion, usage.pricing.cachedInputPerMillion, usage.pricing.outputPerMillion)}
             {" "}
-            {t("语音朗读按真正合成（非缓存）的字数计，语音识别按每次流式会话或一键转写计，联网搜索按调用次数计，这些只统计次数。")}
+            {t("语音朗读按真正合成（非缓存）的字数估算（每千字 ${0}），语音识别按每次流式会话或一键转写计次，联网搜索按调用次数计。", usage.pricing.ttsPerThousandChars)}
             {" "}
             {t("明细最多保留 90 天；删掉对话不会删掉用量记录（它们不含聊天内容）。")}
           </p>
@@ -3775,6 +3833,7 @@ function AppShell({
     setSelectedId(sessionId);
   };
   const setNickname = useMutation(api.users.setNickname);
+  const reportClientError = useMutation(api.errors.reportClient);
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState("");
   const [savingName, setSavingName] = useState(false);
@@ -3808,6 +3867,42 @@ function AppShell({
   useEffect(() => {
     getDesktopBridge()?.setLang?.(getLang());
   }, []);
+
+  // Error log: uncaught page errors and unhandled rejections are reported once
+  // a minute per message (they show up in the personal center's 最近出错).
+  useEffect(() => {
+    const seen = new Map<string, number>();
+    const send = (message: string, where: string) => {
+      const text = (message || "Unknown error").trim().slice(0, 300);
+      if (!text || text === "Script error.") return;
+      const now = Date.now();
+      if (now - (seen.get(text) ?? 0) < 60_000) return;
+      seen.set(text, now);
+      void reportClientError({
+        message: text,
+        where: where.slice(0, 120),
+        ...(user?._id ? { userId: user._id } : {}),
+      }).catch(() => undefined);
+    };
+    const onError = (event: ErrorEvent) => {
+      const fromError =
+        event.error instanceof Error ? event.error.message : "";
+      send(event.message || fromError, `window.error ${event.filename || ""}`.trim());
+    };
+    const onRejection = (event: PromiseRejectionEvent) => {
+      const reason = event.reason;
+      send(
+        reason instanceof Error ? reason.message : String(reason),
+        "unhandledrejection",
+      );
+    };
+    window.addEventListener("error", onError);
+    window.addEventListener("unhandledrejection", onRejection);
+    return () => {
+      window.removeEventListener("error", onError);
+      window.removeEventListener("unhandledrejection", onRejection);
+    };
+  }, [reportClientError, user?._id]);
 
   // Coming back to the tab clears the unread marker in the title.
   useEffect(() => {

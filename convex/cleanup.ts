@@ -46,3 +46,23 @@ export const purgeOldUsage = internalMutation({
     return old.length;
   },
 });
+
+/**
+ * Error-log rows are shown for the last 7 days in the personal center; older
+ * rows are deleted in batches.
+ */
+export const purgeOldErrors = internalMutation({
+  args: { retentionDays: v.number() },
+  handler: async (ctx, args) => {
+    const days = Math.max(7, args.retentionDays);
+    const cutoff = Date.now() - days * 86_400_000;
+    const old = await ctx.db
+      .query("errorEvents")
+      .withIndex("by_at", (q) => q.lt("at", cutoff))
+      .take(200);
+    for (const event of old) {
+      await ctx.db.delete(event._id);
+    }
+    return old.length;
+  },
+});

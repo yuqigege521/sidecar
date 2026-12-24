@@ -67,8 +67,18 @@ describe("usage record + summary", () => {
     expect(summary.week.events).toBe(5);
     expect(summary.looksLastHour).toBe(1);
     expect(summary.lookBudget).toBe(120);
+    expect(summary.lookBudgetUsd).toBeGreaterThan(0);
+    expect(summary.lookSpend.looks).toBe(1);
+    expect(summary.lookSpend.estCostUsd).toBeGreaterThan(0);
+    // TTS characters are priced (estimate) and added into the headline number.
+    expect(summary.hour.estTtsCostUsd).toBeGreaterThan(0);
+    expect(summary.hour.estTotalUsd).toBeCloseTo(
+      summary.hour.estCostUsd + summary.hour.estTtsCostUsd,
+      6,
+    );
     expect(summary.recent.length).toBe(5);
     expect(summary.pricing.outputPerMillion).toBeGreaterThan(0);
+    expect(summary.pricing.ttsPerThousandChars).toBeGreaterThan(0);
     const lookRow = summary.byKind.find((row) => row.kind === "look");
     expect(lookRow?.inputTokens).toBe(2600);
   });
@@ -97,6 +107,8 @@ describe("usage record + summary", () => {
     });
     const summary = await t.query(api.usage.summary, { userId });
     expect(summary.looksLastHour).toBe(1);
+    // The cost side of the budget only counts the look inside the hour too.
+    expect(summary.lookSpend.looks).toBe(1);
     expect(summary.today.events).toBe(2);
   });
 });

@@ -150,4 +150,18 @@ export default defineSchema({
   })
     .index("by_user_at", ["userId", "at"])
     .index("by_at", ["at"]),
+
+  // Error log for the personal center: client page errors / unhandled
+  // rejections and server-side failures (a failed LLM call etc.). 30-day
+  // retention.
+  errorEvents: defineTable({
+    userId: v.optional(v.id("users")),
+    sessionId: v.optional(v.id("sessions")),
+    source: v.string(),
+    where: v.string(),
+    message: v.string(),
+    at: v.number(),
+  })
+    .index("by_user_at", ["userId", "at"])
+    .index("by_at", ["at"]),
 });

@@ -16,6 +16,15 @@ export const LLM_PRICING = {
   outputPerMillion: 1.2,
 } as const;
 
+/**
+ * Estimated USD per 1,000 characters of synthesized speech (AssemblyAI TTS).
+ * An estimate for orientation only — the provider's bill is the source of
+ * truth. Speech-to-text stays counted-not-priced (calls, not minutes).
+ */
+export const TTS_PRICING = {
+  usdPerThousandChars: 0.015,
+} as const;
+
 export const USAGE_KINDS = [
   "chat",
   "look",
@@ -61,6 +70,10 @@ export type UsageTotals = {
   ttsChars: number;
   sttCalls: number;
   searches: number;
+  /** Estimated USD for synthesized speech in this window (see TTS_PRICING). */
+  estTtsCostUsd: number;
+  /** estCostUsd + estTtsCostUsd — the headline number in the personal center. */
+  estTotalUsd: number;
 };
 
 function nonNeg(value: number | undefined): number {
@@ -91,6 +104,13 @@ export function estimateLlmCostUsd(
   return Math.round(usd * 1e6) / 1e6;
 }
 
+/** Estimated USD for `chars` characters of synthesized speech. */
+export function estimateTtsCostUsd(chars: number): number {
+  const c = nonNeg(chars);
+  const usd = (c / 1000) * TTS_PRICING.usdPerThousandChars;
+  return Math.round(usd * 1e6) / 1e6;
+}
+
 export function emptyTotals(): UsageTotals {
   return {
     events: 0,
@@ -103,6 +123,8 @@ export function emptyTotals(): UsageTotals {
     ttsChars: 0,
     sttCalls: 0,
     searches: 0,
+    estTtsCostUsd: 0,
+    estTotalUsd: 0,
   };
 }
 
@@ -132,7 +154,42 @@ export function summarizeEvents(events: UsageEventLike[]): UsageTotals {
   totals.outputTokens = outputTokens;
   totals.cachedTokens = cachedTokens;
   totals.estCostUsd = estimateLlmCostUsd(inputTokens, outputTokens, cachedTokens);
+  totals.estTtsCostUsd = estimateTtsCostUsd(totals.ttsChars);
+  totals.estTotalUsd =
+    Math.round((totals.estCostUsd + totals.estTtsCostUsd) * 1e6) / 1e6;
   return totals;
+}
+
+export type LookSpend = {
+  /** Screen looks in the rolling hour. */
+  looks: number;
+  /** Estimated LLM cost of those looks (see estimateLlmCostUsd). */
+  estCostUsd: number;
+};
+
+/**
+ * What the screen looks of the last rolling hour cost (estimated) — the
+ * cost-weighted half of the screen-look budget (the count half lives in
+ * sidecar.looksInLastHourInternal). Looks that have not reported tokens yet
+ * still count as one look, at zero cost.
+ */
+export function lookSpendInHour(
+  events: UsageEventLike[],
+  now: number,
+): LookSpend {
+  const start = now - HOUR_MS;
+  let looks = 0;
+  let cost = 0;
+  for (const event of events) {
+    if (event.kind !== "look" || event.at < start) continue;
+    looks += 1;
+    cost += estimateLlmCostUsd(
+      event.inputTokens ?? 0,
+      event.outputTokens ?? 0,
+      event.cachedTokens ?? 0,
+    );
+  }
+  return { looks, estCostUsd: Math.round(cost * 1e6) / 1e6 };
 }
 
 /**

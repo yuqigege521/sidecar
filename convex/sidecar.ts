@@ -21,7 +21,7 @@ import {
   assertCanAccessUser,
 } from "./authz";
 import { callerKey, rateLimit } from "./rates";
-import { LOOK_BUDGET_PER_HOUR } from "./lookBudget";
+import { LOOK_BUDGET_PER_HOUR, LOOK_BUDGET_USD_PER_HOUR } from "./lookBudget";
 import type { Id } from "./_generated/dataModel";
 
 const DEFAULT_TITLES = {
@@ -364,7 +364,18 @@ export const look = action({
       internal.sidecar.looksInLastHourInternal,
       { sessionId: args.sessionId },
     );
-    if (used >= LOOK_BUDGET_PER_HOUR) {
+    // The second half of the budget: estimated LLM spend of this user's looks
+    // in the rolling hour (a look that also does a web-search rewrite costs a
+    // multiple of a plain one).
+    const spend = session.userId
+      ? await ctx.runQuery(internal.usage.lookSpendInternal, {
+          userId: session.userId,
+        })
+      : null;
+    const overCount = used >= LOOK_BUDGET_PER_HOUR;
+    const overCost =
+      spend !== null && spend.estCostUsd >= LOOK_BUDGET_USD_PER_HOUR;
+    if (overCount || overCost) {
       // Up to budget for this hour: drop the frame and clean up the upload.
       try {
         await ctx.storage.delete(args.storageId);

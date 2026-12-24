@@ -10,6 +10,7 @@ import { assertCanAccessSessionFromAction } from "./authz";
 import { rateLimit } from "./rates";
 import { relatedMemoryLines } from "./memoryText";
 import { trackUsage } from "./usageTrack";
+import { reportServerError } from "./errorTrack";
 import { withLanguage } from "./lang";
 import { inQuietHours, msUntilQuietEnd } from "./quiet";
 
@@ -319,6 +320,11 @@ export const deliverTopic = internalAction({
         userId: args.userId,
       });
     } catch (error) {
+      await reportServerError(ctx, {
+        userId: args.userId,
+        where: "proactive.deliverTopic",
+        error,
+      });
       console.log("deliverTopic failed:", describeError(error));
     }
   },
@@ -364,6 +370,12 @@ export const suggestNow = action({
       await ctx.runMutation(internal.users.markProactive, { userId });
       return { text: result.text };
     } catch (error) {
+      await reportServerError(ctx, {
+        userId,
+        sessionId: args.sessionId,
+        where: "proactive.suggestNow",
+        error,
+      });
       throw new Error(describeError(error));
     }
   },
@@ -435,6 +447,12 @@ export const gameChatTick = internalAction({
         });
         delivered++;
       } catch (error) {
+        await reportServerError(ctx, {
+          userId: user._id,
+          sessionId: session._id,
+          where: "proactive.gameChatTick",
+          error,
+        });
         console.log("idle game chat failed for user:", describeError(error));
       }
     }
@@ -498,6 +516,12 @@ export const tick = internalAction({
         });
         delivered++;
       } catch (error) {
+        await reportServerError(ctx, {
+          userId: user._id,
+          sessionId: session._id,
+          where: "proactive.tick",
+          error,
+        });
         console.log("proactive tick failed for user:", describeError(error));
       }
     }

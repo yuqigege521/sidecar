@@ -21,6 +21,8 @@ export const rateLimiter = new RateLimiter(components.rateLimiter, {
   transcribe: { kind: "token bucket", rate: 15, period: MINUTE, capacity: 4 },
   // File uploads (screenshots, voice clips).
   uploads: { kind: "token bucket", rate: 60, period: MINUTE, capacity: 20 },
+  // Client error reports — cheap rows, but keep one caller from filling the table.
+  errorReports: { kind: "token bucket", rate: 30, period: MINUTE, capacity: 10 },
   // Signing in (device nickname or WorkOS claim).
   logins: { kind: "token bucket", rate: 10, period: MINUTE, capacity: 5 },
   // Opening / creating conversations.
@@ -51,6 +53,7 @@ export type LimitName =
   | "voiceToken"
   | "transcribe"
   | "uploads"
+  | "errorReports"
   | "logins"
   | "sessions"
   | "llmGlobal"

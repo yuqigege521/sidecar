@@ -1,8 +1,14 @@
 import { v } from "convex/values";
-import { internalMutation, query } from "./_generated/server";
+import { internalMutation, internalQuery, query } from "./_generated/server";
 import { assertCanAccessUser } from "./authz";
-import { LOOK_BUDGET_PER_HOUR } from "./lookBudget";
-import { LLM_MODEL_LABEL, LLM_PRICING, summarizeUsage } from "./usageMath";
+import { LOOK_BUDGET_PER_HOUR, LOOK_BUDGET_USD_PER_HOUR } from "./lookBudget";
+import {
+  LLM_MODEL_LABEL,
+  LLM_PRICING,
+  TTS_PRICING,
+  lookSpendInHour,
+  summarizeUsage,
+} from "./usageMath";
 
 /**
  * Record one billable call for the personal-center usage stats. Written by
@@ -41,6 +47,25 @@ export const record = internalMutation({
   },
 });
 
+/**
+ * Cost side of the screen-look budget: the estimated LLM spend of the user's
+ * looks in the rolling hour (read by the `look` action).
+ */
+export const lookSpendInternal = internalQuery({
+  args: { userId: v.id("users") },
+  handler: async (ctx, args) => {
+    const now = Date.now();
+    const events = await ctx.db
+      .query("usageEvents")
+      .withIndex("by_user_at", (q) =>
+        q.eq("userId", args.userId).gte("at", now - 3_600_000),
+      )
+      .order("desc")
+      .take(500);
+    return lookSpendInHour(events, now);
+  },
+});
+
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
@@ -74,16 +99,20 @@ export const summary = query({
     const looksLastHour = events.filter(
       (event) => event.kind === "look" && event.at >= now - 3_600_000,
     ).length;
+    const lookSpend = lookSpendInHour(events, now);
     return {
       ...stats,
       recent,
       lookBudget: LOOK_BUDGET_PER_HOUR,
+      lookBudgetUsd: LOOK_BUDGET_USD_PER_HOUR,
       looksLastHour,
+      lookSpend,
       pricing: {
         model: LLM_MODEL_LABEL,
         inputPerMillion: LLM_PRICING.inputPerMillion,
         cachedInputPerMillion: LLM_PRICING.cachedInputPerMillion,
         outputPerMillion: LLM_PRICING.outputPerMillion,
+        ttsPerThousandChars: TTS_PRICING.usdPerThousandChars,
       },
     };
   },

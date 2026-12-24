@@ -36,4 +36,12 @@ crons.interval(
   { retentionDays: 90 },
 );
 
+// Error-log rows are shown for the last 7 days.
+crons.interval(
+  "purge old errors",
+  { hours: 24 },
+  internal.cleanup.purgeOldErrors,
+  { retentionDays: 30 },
+);
+
 export default crons;

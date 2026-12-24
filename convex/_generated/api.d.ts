@@ -12,6 +12,8 @@ import type * as ai from "../ai.js";
 import type * as authz from "../authz.js";
 import type * as cleanup from "../cleanup.js";
 import type * as crons from "../crons.js";
+import type * as errorTrack from "../errorTrack.js";
+import type * as errors from "../errors.js";
 import type * as http from "../http.js";
 import type * as lang from "../lang.js";
 import type * as llm from "../llm.js";
@@ -45,6 +47,8 @@ declare const fullApi: ApiFromModules<{
   authz: typeof authz;
   cleanup: typeof cleanup;
   crons: typeof crons;
+  errorTrack: typeof errorTrack;
+  errors: typeof errors;
   http: typeof http;
   lang: typeof lang;
   llm: typeof llm;
