@@ -206,6 +206,112 @@ describe("users", () => {
   });
 });
 
+describe("cross-conversation search", () => {
+  it("finds what was said across the user's own sessions only", async () => {
+    const t = makeT();
+    const alice = await makeUser(t, "dev-xsearch-a", "阿泽");
+    const bob = await makeUser(t, "dev-xsearch-b", "小北");
+    const a1 = await makeSession(t, alice);
+    const a2 = await makeSession(t, alice);
+    const b1 = await makeSession(t, bob);
+    await t.mutation(internal.sidecar.addUserRemark, {
+      sessionId: a1,
+      text: "yesterday we played the legendary sword quest",
+    });
+    await t.mutation(internal.sidecar.addAgentRemark, {
+      sessionId: a2,
+      kind: "remark",
+      text: "that legendary combo was clean",
+      tags: [],
+    });
+    await t.mutation(internal.sidecar.addUserRemark, {
+      sessionId: b1,
+      text: "legendary mode is fun",
+    });
+
+    const hits = await t.query(api.sidecar.searchAllRemarks, {
+      userId: alice,
+      term: "legendary",
+    });
+    expect(hits.map((h) => h.sessionId).sort()).toEqual([a1, a2].sort());
+    expect(hits.every((h) => h.sessionTitle === "测试会话")).toBe(true);
+    // Another user sees only their own hit.
+    const bobHits = await t.query(api.sidecar.searchAllRemarks, {
+      userId: bob,
+      term: "legendary",
+    });
+    expect(bobHits.map((h) => h.sessionId)).toEqual([b1]);
+    // Terms shorter than 2 chars return nothing; unknowns return nothing.
+    expect(
+      await t.query(api.sidecar.searchAllRemarks, { userId: alice, term: "l" }),
+    ).toEqual([]);
+    expect(
+      await t.query(api.sidecar.searchAllRemarks, { userId: alice, term: "zzzznope" }),
+    ).toEqual([]);
+  });
+
+  it("matches Chinese sub-terms (Convex's search index did not)", async () => {
+    const t = makeT();
+    const userId = await makeUser(t, "dev-xsearch-cn", "阿泽");
+    const sessionId = await makeSession(t, userId);
+    await t.mutation(internal.sidecar.addUserRemark, {
+      sessionId,
+      text: "我昨天吃了一个超级大苹果",
+    });
+    const hits = await t.query(api.sidecar.searchAllRemarks, {
+      userId,
+      term: "苹果",
+    });
+    expect(hits.length).toBe(1);
+    expect(hits[0].text).toContain("苹果");
+    // In-session search matches the same way.
+    const inSession = await t.query(api.sidecar.findRemarks, {
+      sessionId,
+      term: "苹果",
+    });
+    expect(inSession.length).toBe(1);
+    // Case-insensitive for English too.
+    const miss = await t.query(api.sidecar.findRemarks, { sessionId, term: "香蕉" });
+    expect(miss).toEqual([]);
+  });
+
+  it("skips error rows and refuses other accounts", async () => {
+    const t = makeT();
+    const alice = t.withIdentity({ subject: "user_XSEARCH_A" });
+    const aliceId = await alice.mutation(api.users.loginWithWorkos, { nickname: "Alice" });
+    const bob = t.withIdentity({ subject: "user_XSEARCH_B" });
+    const sessionId = await t.run(async (ctx) =>
+      ctx.db.insert("sessions", {
+        title: "讨论",
+        persona: "friend",
+        status: "live",
+        threadId: "thread-xsearch",
+        startedAt: Date.now(),
+        userId: aliceId,
+      }),
+    );
+    await t.mutation(internal.sidecar.addAgentRemark, {
+      sessionId,
+      kind: "remark",
+      text: "⚠️ something legendary went wrong",
+      tags: [],
+    });
+    await t.mutation(internal.sidecar.addUserRemark, {
+      sessionId,
+      text: "a legendary turn",
+    });
+    const hits = await alice.query(api.sidecar.searchAllRemarks, {
+      userId: aliceId,
+      term: "legendary",
+    });
+    expect(hits.length).toBe(1);
+    expect(hits[0].role).toBe("user");
+    await expect(
+      bob.query(api.sidecar.searchAllRemarks, { userId: aliceId, term: "legendary" }),
+    ).rejects.toThrow();
+  });
+});
+
 describe("memories", () => {
   it("saveMemories skips duplicates, blanks and trims long text", async () => {
     const t = makeT();

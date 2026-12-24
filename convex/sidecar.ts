@@ -955,19 +955,81 @@ export const listSnapshots = query({
   },
 });
 
-/** Full-text search of what was said in a session. */
+/**
+ * Substring search across every conversation of a user (the landing page's
+ * “search what was said” box). A plain case-insensitive substring match is
+ * used instead of the search index because the index didn't match Chinese
+ * sub-terms (live check: 「苹果」 found nothing in 「…超级大苹果」). Only the
+ * user's most recent sessions are scanned (20 sessions × latest 120 lines),
+ * newest first; error rows are skipped.
+ */
+export const searchAllRemarks = query({
+  args: { userId: v.id("users"), term: v.string() },
+  handler: async (ctx, args) => {
+    await assertCanAccessUser(ctx, args.userId);
+    const needle = args.term.trim().toLowerCase().slice(0, 60);
+    if (needle.length < 2) return [];
+    const sessions = await ctx.db
+      .query("sessions")
+      .withIndex("by_user_startedAt", (q) => q.eq("userId", args.userId))
+      .order("desc")
+      .take(20);
+    const out: Array<{
+      _id: Id<"remarks">;
+      sessionId: Id<"sessions">;
+      sessionTitle: string;
+      sessionStatus: string;
+      role: string;
+      kind: string;
+      text: string;
+      createdAt: number;
+    }> = [];
+    for (const session of sessions) {
+      const lines = await ctx.db
+        .query("remarks")
+        .withIndex("by_session", (q) => q.eq("sessionId", session._id))
+        .order("desc")
+        .take(120);
+      for (const hit of lines) {
+        if (hit.text.startsWith("⚠️")) continue;
+        if (!hit.text.toLowerCase().includes(needle)) continue;
+        out.push({
+          _id: hit._id,
+          sessionId: hit.sessionId,
+          sessionTitle: session.title,
+          sessionStatus: session.status,
+          role: hit.role,
+          kind: hit.kind,
+          text: hit.text,
+          createdAt: hit.createdAt,
+        });
+        if (out.length >= 60) break;
+      }
+      if (out.length >= 60) break;
+    }
+    out.sort((a, b) => b.createdAt - a.createdAt);
+    return out.slice(0, 30);
+  },
+});
+
+/** Substring search of what was said in a session (works for Chinese too). */
 export const findRemarks = query({
   args: { sessionId: v.id("sessions"), term: v.string() },
   handler: async (ctx, args) => {
     const session = await assertCanAccessSession(ctx, args.sessionId);
     if (!session) return [];
-    const term = args.term.trim();
-    if (!term) return [];
-    return await ctx.db
+    const needle = args.term.trim().toLowerCase().slice(0, 60);
+    if (!needle) return [];
+    const lines = await ctx.db
       .query("remarks")
-      .withSearchIndex("search_text", (q) =>
-        q.search("text", term).eq("sessionId", args.sessionId),
+      .withIndex("by_session", (q) => q.eq("sessionId", args.sessionId))
+      .order("desc")
+      .take(600);
+    return lines
+      .filter(
+        (hit) =>
+          !hit.text.startsWith("⚠️") && hit.text.toLowerCase().includes(needle),
       )
-      .take(30);
+      .slice(0, 30);
   },
 });

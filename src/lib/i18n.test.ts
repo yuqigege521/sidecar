@@ -73,8 +73,44 @@ describe("localizeServerError", () => {
       "Too fast — try again in 5s",
     );
     expect(localizeServerError("找不到这场会话", "en")).toBe("Session not found");
+    expect(localizeServerError("找不到这场会话。", "en")).toBe("Session not found");
     expect(localizeServerError("something else entirely", "en")).toBe(
       "something else entirely",
     );
+  });
+
+  it("covers the other server-side errors the deployment can throw", () => {
+    const cases: Array<[string, string]> = [
+      ["这场已经结束了", "This session has ended"],
+      ["找不到这个用户", "User not found"],
+      ["这是另一个账号的数据", "That belongs to another account"],
+      ["这是另一个账号的对话", "That conversation belongs to another account"],
+      ["先登录再让它找话题", "Sign in first so it can find a topic"],
+      ["还没有可以重答的话", "Nothing to re-answer yet"],
+      ["没有听到内容", "Nothing was heard"],
+      ["找不到这条记忆", "Memory not found"],
+      ["记忆不能为空", "A memory can't be empty"],
+      ["标题不能为空", "Title can't be empty"],
+      ["内容不能为空", "Content can't be empty"],
+      ["没有可朗读的文字", "Nothing to read aloud"],
+      ["找不到截图", "Screenshot not found"],
+      ["缺少设备标识", "Missing device id"],
+      ["请先登录", "Please sign in first"],
+      ["称呼不能为空", "Name can't be empty"],
+      ["找不到这段录音", "Recording not found"],
+      ["这段录音是空的", "The recording is empty"],
+      ["AssemblyAI 没有返回 token", "AssemblyAI didn't return a token"],
+      ["AssemblyAI 转写失败：bad audio", "AssemblyAI transcription failed: bad audio"],
+      ["AssemblyAI 转写超时，再试一次吧", "AssemblyAI transcription timed out — try again"],
+    ];
+    for (const [zh, en] of cases) {
+      expect(localizeServerError(zh, "en")).toBe(en);
+      // zh never changes anything
+      expect(localizeServerError(zh, "zh")).toBe(zh);
+    }
+    // no Chinese characters sneak through in the English output
+    for (const [zh] of cases) {
+      expect(/[\u4e00-\u9fff]/.test(localizeServerError(zh, "en"))).toBe(false);
+    }
   });
 });

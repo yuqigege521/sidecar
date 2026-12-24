@@ -1701,14 +1701,13 @@ function Feed({
           )}
         </div>
       </div>
-      {!live && (
-        <input
-          value={term}
-          onChange={(event) => setTerm(event.target.value)}
-          placeholder={t("搜索这场里说过的词…")}
-          className="field mb-3"
-        />
-      )}
+      <input
+        value={term}
+        onChange={(event) => setTerm(event.target.value)}
+        placeholder={t("搜索这场里说过的词…")}
+        aria-label={t("搜索这场里说过的词…")}
+        className="field mb-3"
+      />
       <div className="scroll-thin flex max-h-[30rem] min-h-[17rem] flex-col gap-3.5 overflow-y-auto pr-1.5">
         {shown.length === 0 && (
           <div className="my-auto flex flex-col items-center gap-3 text-center">
@@ -2828,6 +2827,14 @@ function Landing({
   const ensureSession = useMutation(api.sidecar.ensureSession);
   const deleteSession = useMutation(api.sidecar.deleteSession);
   const sessions = useQuery(api.sidecar.listSessions, { userId: user._id });
+  // Cross-conversation search (“search what was said”): hits from every
+  // conversation of this user, newest first from the search index.
+  const [search, setSearch] = useState("");
+  const searchTerm = search.trim();
+  const crossResults = useQuery(
+    api.sidecar.searchAllRemarks,
+    searchTerm.length >= 2 ? { userId: user._id, term: searchTerm } : "skip",
+  );
   const [confirmDeleteId, setConfirmDeleteId] = useState<Id<"sessions"> | null>(null);
   const [deletingId, setDeletingId] = useState<Id<"sessions"> | null>(null);
   const removeSession = async (sessionId: Id<"sessions">) => {
@@ -3082,6 +3089,45 @@ function Landing({
             {t("{0} 场", (sessions ?? []).length)}
           </span>
         </div>
+        <input
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          placeholder={t("搜索所有对话里说过的话…")}
+          aria-label={t("搜索所有对话里说过的话…")}
+          className="field mt-4"
+        />
+        {searchTerm.length >= 2 ? (
+          <div className="mt-4 flex flex-col gap-2.5" aria-label="search results">
+            {(crossResults ?? []).length === 0 && (
+              <div className="card-quiet px-5 py-6 text-sm text-[#7c8088]">
+                {crossResults === undefined
+                  ? t("在找了…")
+                  : t("没找到说过这句话。")}
+              </div>
+            )}
+            {(crossResults ?? []).map((hit) => (
+              <button
+                key={hit._id}
+                type="button"
+                onClick={() => onCreated(hit.sessionId)}
+                className="card lift flex w-full items-center gap-3 px-4 py-3 text-left"
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="block break-words text-sm text-[#101114]">
+                    {hit.role === "user" ? t("你：{0}", hit.text) : hit.text}
+                  </span>
+                  <span className="mt-0.5 block text-[11px] text-[#8a867c]">
+                    {hit.sessionTitle} ·{" "}
+                    {new Date(hit.createdAt).toLocaleString(langTag())}
+                  </span>
+                </span>
+                <span className="shrink-0 text-[#b3ac9e]" aria-hidden="true">
+                  →
+                </span>
+              </button>
+            ))}
+          </div>
+        ) : (
         <div className="mt-4 flex flex-col gap-2.5">
           {(sessions ?? []).length === 0 && (
             <div className="card-quiet px-5 py-6 text-sm text-[#7c8088]">
@@ -3156,6 +3202,7 @@ function Landing({
             );
           })}
         </div>
+        )}
       </section>
     </div>
   );

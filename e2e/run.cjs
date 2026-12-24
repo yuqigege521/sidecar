@@ -293,6 +293,25 @@ async function checkDeviceFlow() {
       check("agent replied to the message", replied);
     }
     await page.screenshot({ path: path.join(OUT_DIR, "device-chat.png") });
+
+    // Clean up: go back to the landing page and delete the test conversation
+    // (two-step delete in “最近的对话”) so the deployment isn't left with it.
+    const back = await clickButtonText(page, "← 返回");
+    await settle(page, 1800);
+    const onLandingAgain = /最近的对话/.test(await bodyText(page));
+    check("back to landing", back && onLandingAgain);
+    if (onLandingAgain) {
+      await clickButtonText(page, "删");
+      await sleep(600);
+      await clickButtonText(page, "确认删");
+      await settle(page, 1800);
+      const afterDelete = await bodyText(page);
+      check(
+        "test conversation deleted",
+        afterDelete.includes("还没有对话") || afterDelete.includes("已删除"),
+      );
+      await page.screenshot({ path: path.join(OUT_DIR, "device-after-delete.png") });
+    }
     check("no console errors", errors.length === 0, errors.join(" | ") || undefined);
   } finally {
     await browser.close();
