@@ -1,0 +1,93 @@
+import { convexTest } from "convex-test";
+import rateLimiterTest from "@convex-dev/rate-limiter/test";
+import { describe, expect, it } from "vitest";
+import { api, internal } from "./_generated/api";
+import schema from "./schema";
+
+const modules = import.meta.glob([
+  "./**/*.ts",
+  "!./**/*.test.ts",
+  "!./ai.ts",
+  "!./voice.ts",
+  "!./web.ts",
+  "!./supermemory.ts",
+  "!./tts.ts",
+  "!./proactive.ts",
+  "!./llm.ts",
+  "!./parse.ts",
+  "!./auth.config.ts",
+]);
+
+function fixture() {
+  const t = convexTest(schema, modules);
+  rateLimiterTest.register(t);
+  return t;
+}
+
+describe("proactive eligibility and claiming", () => {
+  it("reaches due users beyond the old first-100 selection boundary", async () => {
+    const t = fixture();
+    const ids: string[] = [];
+    const now = Date.now();
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 150; i++) {
+        const id = await ctx.db.insert("users", {
+          deviceId: `dev-due-${i}`,
+          nickname: `User ${i}`,
+          proactiveEnabled: true,
+          nextProactiveAt: i >= 100 ? now - 1000 : now + 3_600_000,
+          createdAt: now - 3_600_000,
+          lastSeenAt: now,
+        });
+        ids.push(id);
+      }
+    });
+    const due = await t.query(internal.engagement.dueUsers, { limit: 4 });
+    expect(due.map((user) => user._id)).toEqual(ids.slice(100, 104));
+    expect(await t.mutation(internal.engagement.claimProactive, { userId: due[0]._id })).toBe(true);
+    expect(await t.mutation(internal.engagement.claimProactive, { userId: due[0]._id })).toBe(false);
+    const after = await t.query(internal.engagement.dueUsers, { limit: 4 });
+    expect(after.map((user) => user._id)).toEqual(ids.slice(101, 105));
+  });
+
+  it("initializes the next-due cursor and does not wake a stale user", async () => {
+    const t = fixture();
+    const userId = await t.mutation(api.users.login, {
+      deviceId: "dev-engagement",
+      nickname: "测试",
+    });
+    const before = await t.run(async (ctx) => ctx.db.get("users", userId));
+    expect(before?.nextProactiveAt).toBeUndefined();
+    await t.mutation(api.engagement.heartbeat, { userId });
+    expect((await t.run(async (ctx) => ctx.db.get("users", userId)))?.nextProactiveAt).toBeGreaterThan(Date.now());
+    const stale = await t.run(async (ctx) =>
+      ctx.db.insert("users", {
+        deviceId: "dev-stale",
+        nickname: "离线",
+        proactiveEnabled: true,
+        nextProactiveAt: Date.now() - 1000,
+        createdAt: Date.now() - 60_000,
+        lastSeenAt: Date.now() - 10 * 60_000,
+      }),
+    );
+    expect(await t.mutation(internal.engagement.claimProactive, { userId: stale })).toBe(false);
+    await t.mutation(api.engagement.heartbeat, { userId: stale });
+    expect(await t.mutation(internal.engagement.claimProactive, { userId: stale })).toBe(true);
+    expect(await t.mutation(internal.engagement.claimProactive, { userId: stale, force: true })).toBe(false);
+  });
+
+  it("allows an explicit manual request outside proactive hours, but shares its hold", async () => {
+    const t = fixture();
+    const userId = await t.run(async (ctx) => ctx.db.insert("users", {
+      deviceId: "mobile-manual-topic",
+      nickname: "手动找话题",
+      proactiveEnabled: false,
+      lastSeenAt: Date.now() - 20 * 60_000,
+      nextProactiveAt: Date.now() + 60 * 60_000,
+      createdAt: Date.now() - 30 * 60_000,
+    }));
+    expect(await t.mutation(internal.engagement.claimProactive, { userId })).toBe(false);
+    expect(await t.mutation(internal.engagement.claimProactive, { userId, force: true })).toBe(true);
+    expect(await t.mutation(internal.engagement.claimProactive, { userId, force: true })).toBe(false);
+  });
+});

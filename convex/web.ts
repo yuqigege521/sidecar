@@ -1,7 +1,7 @@
 "use node";
 
 import { v } from "convex/values";
-import { internalAction } from "./_generated/server";
+import { internalAction, env } from "./_generated/server";
 
 export type WebResult = {
   title: string;
@@ -13,14 +13,16 @@ export type WebResult = {
  * Firecrawl web search: used both when the chat model asks for fresh
  * information and when the proactive layer looks for something to talk about.
  */
+import { fetchWithDeadline } from "./network";
+
 export const search = internalAction({
   args: { query: v.string(), limit: v.optional(v.number()) },
   handler: async (_ctx, args): Promise<{ results: WebResult[] }> => {
-    const apiKey = process.env.FIRECRAWL_API_KEY?.trim();
+    const apiKey = env.FIRECRAWL_API_KEY?.trim();
     if (!apiKey) throw new Error("FIRECRAWL_NOT_CONFIGURED");
     const query = args.query.trim();
     if (!query) return { results: [] };
-    const response = await fetch("https://api.firecrawl.dev/v2/search", {
+    const response = await fetchWithDeadline("https://api.firecrawl.dev/v2/search", {
       method: "POST",
       headers: {
         authorization: `Bearer ${apiKey}`,

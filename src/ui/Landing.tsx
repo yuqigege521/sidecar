@@ -13,14 +13,8 @@ import {
   FEATURES,
   type PersonaId,
 } from "./personas";
-import {
-  errorMessage,
-  useIsNarrow,
-  notifyBackground,
-  Orb,
-  MicIcon,
-  PersonaIcon,
-} from "./common";
+import { Orb, MicIcon, PersonaIcon } from "./common";
+import { errorMessage, useIsNarrow, notifyBackground } from "./commonUtils";
 import { DemoShowcase } from "./DemoShowcase";
 
 export function Landing({
@@ -50,7 +44,7 @@ export function Landing({
     try {
       await deleteSession({ sessionId });
       setConfirmDeleteId(null);
-      onToast(t("这场对话已删除：消息、截图和记录都清掉了"));
+      onToast(t("这场对话已从列表删除，云端正在清理消息、截图和文件"));
     } catch (error) {
       onToast(t("删除失败：{0}", errorMessage(error)));
     } finally {

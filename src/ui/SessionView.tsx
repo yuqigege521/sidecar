@@ -12,12 +12,9 @@ import {
   PERSONA_PAL,
   type PersonaId,
 } from "./personas";
-import {
-  errorMessage,
-  Elapsed,
-  Orb,
-  SparkleIcon,
-} from "./common";
+import { Orb, SparkleIcon } from "./common";
+import { Elapsed } from "./Elapsed";
+import { errorMessage } from "./commonUtils";
 import { ScreenPanel } from "./ScreenPanel";
 import { TalkPanel } from "./TalkPanel";
 import { Feed } from "./Feed";
@@ -76,8 +73,9 @@ export function SessionView({
         {editingTitle ? (
           <form
             className="flex items-center gap-1.5"
-            onSubmit={async (event) => {
+            onSubmit={(event) => {
               event.preventDefault();
+              void (async () => {
               if (savingTitle) return;
               const next = titleDraft.trim();
               if (!next) return;
@@ -90,6 +88,7 @@ export function SessionView({
               } finally {
                 setSavingTitle(false);
               }
+              })();
             }}
           >
             <input
@@ -139,7 +138,8 @@ export function SessionView({
               disabled={switchingPersona}
               aria-label={t("切换人格")}
               title={t("换个人格陪你聊")}
-              onChange={async (event) => {
+              onChange={(event) => {
+                void (async () => {
                 setSwitchingPersona(true);
                 try {
                   await setPersona({
@@ -151,6 +151,7 @@ export function SessionView({
                 } finally {
                   setSwitchingPersona(false);
                 }
+                })();
               }}
               className="cursor-pointer appearance-none rounded-full border border-[#e3ddd2] bg-white px-2.5 py-1 text-xs text-[#4b4f57] transition hover:border-[#101114] focus:border-[#101114] focus:outline-none"
             >
@@ -184,15 +185,18 @@ export function SessionView({
           {live && (
             <button
               disabled={suggesting}
-              onClick={async () => {
+              onClick={() => {
+                void (async () => {
                 setSuggesting(true);
                 try {
-                  await suggestNow({ sessionId });
+                  const result = await suggestNow({ sessionId });
+                  if (!result.spoken) onToast(result.text);
                 } catch (error) {
                   onToast(t("找话题失败：{0}", errorMessage(error)));
                 } finally {
                   setSuggesting(false);
                 }
+                })();
               }}
               className="btn-tint px-4 py-2 text-xs"
             >
@@ -209,7 +213,8 @@ export function SessionView({
           {live && (
             <button
               disabled={ending}
-              onClick={async () => {
+              onClick={() => {
+                void (async () => {
                 setEnding(true);
                 try {
                   await endSession({ sessionId });
@@ -217,6 +222,7 @@ export function SessionView({
                   onToast(t("结束失败：{0}", errorMessage(error)));
                   setEnding(false);
                 }
+                })();
               }}
               className="btn-line px-4 py-2 text-xs"
             >

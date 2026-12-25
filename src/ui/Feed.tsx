@@ -1,7 +1,7 @@
 // The live conversation feed: remarks list, in-session search, sentence-by-
 // sentence speech of streamed replies, regenerate, screenshot strip.
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import { type Doc } from "../../convex/_generated/dataModel";
@@ -15,12 +15,8 @@ import {
   type TtsSpeak,
 } from "../lib/speech";
 import { PERSONA_PAL, PERSONA_RING } from "./personas";
-import {
-  errorMessage,
-  notifyBackground,
-  Orb,
-  PersonaIcon,
-} from "./common";
+import { Orb, PersonaIcon } from "./common";
+import { errorMessage, notifyBackground } from "./commonUtils";
 import { VoicePicker } from "./VoicePicker";
 import { RemarkCard } from "./Remark";
 
@@ -34,11 +30,14 @@ export function Feed({
   const live = session.status === "live";
   const rawTtsSpeak = useAction(api.tts.speak);
   // Book synthesized speech to this session's user (usage stats).
-  const ttsSpeak: TtsSpeak = (args) =>
-    rawTtsSpeak({
-      ...args,
-      ...(session.userId ? { userId: session.userId } : {}),
-    });
+  const ttsSpeak: TtsSpeak = useCallback<TtsSpeak>(
+    (args) =>
+      rawTtsSpeak({
+        ...args,
+        ...(session.userId ? { userId: session.userId } : {}),
+      }),
+    [rawTtsSpeak, session.userId],
+  );
   const remarks = useQuery(api.sidecar.listRemarks, {
     sessionId: session._id,
   });
@@ -51,6 +50,13 @@ export function Feed({
     term.trim() ? { sessionId: session._id, term: term.trim() } : "skip",
   );
   const [muted, setMuted] = useState(false);
+  const snapshotMeta = useMemo(() => {
+    const result = new Map<string, { url: string | null; displayId?: string }>();
+    for (const snapshot of snapshots ?? []) {
+      result.set(snapshot._id, { url: snapshot.url, displayId: snapshot.displayId });
+    }
+    return result;
+  }, [snapshots]);
   const spokenRef = useRef<{
     sessionId: string | null;
     lastCreatedAt: number;
@@ -112,23 +118,19 @@ export function Feed({
           getDesktopBridge()?.point?.(
             focus,
             remark.text,
-            PERSONA_RING[session.persona],
+            PERSONA_RING[session.persona], remark.snapshotId ? snapshotMeta.get(remark.snapshotId)?.displayId : undefined,
           );
         }
         notifyBackground(remark.text);
       }
     }
-  }, [remarks, session._id, session.persona, live, muted]);
+  }, [remarks, snapshotMeta, ttsSpeak, session._id, session.persona, live, muted]);
 
   useEffect(() => {
     if (!term.trim() || !searchResults) return;
     if (searchResults.length === 0) onToast(t("没找到说到这个词的点评"));
   }, [term, searchResults, onToast]);
 
-  const snapshotUrls = new Map<string, string | null>();
-  for (const snapshot of snapshots ?? []) {
-    snapshotUrls.set(snapshot._id, snapshot.url);
-  }
 
   const shown = term.trim()
     ? [...(searchResults ?? [])].sort((a, b) => a.createdAt - b.createdAt)
@@ -218,9 +220,12 @@ export function Feed({
               snapshotUrl={
                 direct ??
                 (remark.snapshotId
-                  ? snapshotUrls.get(remark.snapshotId)
+                  ? snapshotMeta.get(remark.snapshotId)?.url
                   : undefined)
               }
+              snapshotDisplayId={remark.snapshotId
+                ? snapshotMeta.get(remark.snapshotId)?.displayId
+                : undefined}
             />
           );
         })}
@@ -240,7 +245,8 @@ export function Feed({
             <button
               type="button"
               disabled={regenerating}
-              onClick={async () => {
+              onClick={() => {
+                void (async () => {
                 if (regenerating) return;
                 setRegenerating(true);
                 try {
@@ -250,6 +256,7 @@ export function Feed({
                 } finally {
                   setRegenerating(false);
                 }
+                })();
               }}
               className="rounded-full border border-[#e3ddd2] bg-white px-3 py-1 text-[11px] font-medium text-[#6b6e76] transition hover:border-[#101114] hover:text-[#101114] disabled:opacity-40"
             >

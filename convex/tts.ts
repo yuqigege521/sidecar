@@ -2,7 +2,7 @@
 
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
-import { action } from "./_generated/server";
+import { action, env } from "./_generated/server";
 import { callerKey, rateLimit } from "./rates";
 import { assertCanAccessUserFromAction } from "./authz";
 import { trackUsage } from "./usageTrack";
@@ -24,6 +24,8 @@ async function errorText(response: Response): Promise<string> {
  * Audio is stored in Convex file storage; repeated text + voice pairs come
  * from the cache so nothing is billed twice.
  */
+import { fetchWithDeadline } from "./network";
+
 export const speak = action({
   args: {
     text: v.string(),
@@ -37,7 +39,7 @@ export const speak = action({
     ctx,
     args,
   ): Promise<{ url: string | null; cached: boolean; voiceId: string }> => {
-    const apiKey = process.env.ASSEMBLYAI_API_KEY;
+    const apiKey = env.ASSEMBLYAI_API_KEY;
     if (!apiKey) throw new Error("ASSEMBLYAI_NOT_CONFIGURED");
     if (args.userId) await assertCanAccessUserFromAction(ctx, args.userId);
     const text = args.text.trim().slice(0, 900);
@@ -56,7 +58,7 @@ export const speak = action({
     await rateLimit(ctx, "tts", await callerKey(ctx));
     await rateLimit(ctx, "ttsGlobal");
 
-    const response = await fetch(TTS_URL, {
+    const response = await fetchWithDeadline(TTS_URL, {
       method: "POST",
       headers: {
         authorization: apiKey,

@@ -52,6 +52,19 @@ async function makeSession(
   );
 }
 
+async function drainAllCleanups(t: ReturnType<typeof convexTest>) {
+  const ids = await t.run(async (ctx) =>
+    (await ctx.db.query("cleanupJobs").collect()).map((job) => job._id),
+  );
+  for (const jobId of ids) {
+    for (let i = 0; i < 80; i++) {
+      const job = await t.query(internal.cleanupTasks.cleanupProgress, { jobId });
+      if (job?.stage === "done") break;
+      await t.mutation(internal.cleanupTasks.processCleanup, { jobId });
+    }
+  }
+}
+
 describe("users", () => {
   it("loginWithWorkos creates one user per WorkOS identity and is idempotent", async () => {
     const t = makeT();
@@ -136,7 +149,7 @@ describe("users", () => {
     const t = makeT();
     // No name/email claims on the token: the row is created with the placeholder.
     const bare = t.withIdentity({ subject: "user_NONAME" });
-    const userId = await bare.mutation(api.users.loginWithWorkos, {});
+    await bare.mutation(api.users.loginWithWorkos, {});
     expect((await bare.query(api.users.me, {}))?.nickname).toBe("朋友");
 
     // The client then passes the AuthKit profile name (e.g. “Rui Lin”).
@@ -601,6 +614,7 @@ describe("sessions and remarks", () => {
     expect(snapshots[0].url).toBeTruthy();
 
     await t.mutation(api.sidecar.deleteSession, { sessionId });
+    await drainAllCleanups(t);
     expect(await t.query(api.sidecar.listRemarks, { sessionId })).toEqual([]);
     expect(await t.query(api.sidecar.listSnapshots, { sessionId })).toEqual([]);
     expect(await t.query(api.sidecar.getSession, { sessionId })).toBeNull();
@@ -909,7 +923,7 @@ describe("idle game chat queries", () => {
         takenAt: Date.now() - 30 * 60_000,
         activity: "在玩《原神》",
       });
-      const row = await ctx.db.get(sid);
+      const row = await ctx.db.get("snapshots", sid);
       return row!.sessionId;
     });
     expect(
@@ -1397,8 +1411,8 @@ describe("quiet hours, cleanup and clear-my-data", () => {
       retentionHours: 24,
     });
     expect(purged).toBe(1);
-    expect(await t.run(async (ctx) => ctx.db.get(oldId))).toBeNull();
-    expect(await t.run(async (ctx) => ctx.db.get(freshId))).not.toBeNull();
+    expect(await t.run(async (ctx) => ctx.db.get("snapshots", oldId))).toBeNull();
+    expect(await t.run(async (ctx) => ctx.db.get("snapshots", freshId))).not.toBeNull();
     expect(await t.run(async (ctx) => ctx.storage.get(oldStorage))).toBeNull();
     expect(await t.run(async (ctx) => (await ctx.storage.get(freshStorage)) !== null)).toBe(true);
   });
@@ -1435,11 +1449,8 @@ describe("quiet hours, cleanup and clear-my-data", () => {
     });
 
     const result = await t.mutation(api.sidecar.clearMyData, { userId });
-    expect(result.sessions).toBe(1);
-    expect(result.remarks).toBe(1);
-    expect(result.snapshots).toBe(1);
-    expect(result.memories).toBe(1);
-    expect(result.topics).toBe(1);
+    expect(result.jobId).toBeDefined();
+    await drainAllCleanups(t);
 
     expect(await t.query(api.sidecar.getSession, { sessionId })).toBeNull();
     expect(await t.query(api.sidecar.listMemories, { userId })).toEqual([]);
@@ -1460,6 +1471,6 @@ describe("quiet hours, cleanup and clear-my-data", () => {
     await makeSession(t, aliceId);
     await expect(t.mutation(api.sidecar.clearMyData, { userId: aliceId })).rejects.toThrow();
     const res = await alice.mutation(api.sidecar.clearMyData, { userId: aliceId });
-    expect(res.sessions).toBe(1);
+    expect(res.jobId).toBeDefined();
   });
 });

@@ -33,7 +33,7 @@ export const login = mutation({
     const now = Date.now();
     const tz = normalizeTz(args.tzOffsetMinutes);
     if (existing) {
-      await ctx.db.patch(existing._id, {
+      await ctx.db.patch("users", existing._id, {
         nickname,
         lastSeenAt: now,
         ...(tz !== undefined ? { tzOffsetMinutes: tz } : {}),
@@ -95,7 +95,7 @@ export const loginWithWorkos = mutation({
         patch.nickname = derived;
       }
       if (tz !== undefined) patch.tzOffsetMinutes = tz;
-      await ctx.db.patch(existing._id, patch);
+      await ctx.db.patch("users", existing._id, patch);
       return existing._id;
     }
     return await ctx.db.insert("users", {
@@ -118,7 +118,7 @@ export const setNickname = mutation({
     await assertCanAccessUser(ctx, args.userId);
     const nickname = args.nickname.trim().slice(0, 24);
     if (!nickname) throw new Error("称呼不能为空");
-    await ctx.db.patch(args.userId, { nickname });
+    await ctx.db.patch("users", args.userId, { nickname });
   },
 });
 
@@ -144,7 +144,7 @@ export const setQuietHours = mutation({
     if (args.endHour !== undefined) patch.quietEndHour = clampHour(args.endHour);
     const tz = normalizeTz(args.tzOffsetMinutes);
     if (tz !== undefined) patch.tzOffsetMinutes = tz;
-    await ctx.db.patch(args.userId, patch);
+    await ctx.db.patch("users", args.userId, patch);
   },
 });
 
@@ -163,7 +163,7 @@ export const me = query({
 
 export const getInternal = internalQuery({
   args: { userId: v.id("users") },
-  handler: async (ctx, args) => await ctx.db.get(args.userId),
+  handler: async (ctx, args) => await ctx.db.get("users", args.userId),
 });
 
 /** Store the interface language ("zh" | "en"); the model answers in it too. */
@@ -174,7 +174,7 @@ export const setLang = mutation({
   },
   handler: async (ctx, args) => {
     await assertCanAccessUser(ctx, args.userId);
-    await ctx.db.patch(args.userId, { lang: args.lang });
+    await ctx.db.patch("users", args.userId, { lang: args.lang });
   },
 });
 
@@ -187,11 +187,18 @@ export const setProactive = mutation({
   },
   handler: async (ctx, args) => {
     await assertCanAccessUser(ctx, args.userId);
-    await ctx.db.patch(args.userId, {
+    const current = await ctx.db.get("users", args.userId);
+    const cadence = args.cadenceMinutes !== undefined
+      ? Math.max(5, Math.min(240, args.cadenceMinutes))
+      : (current?.proactiveCadenceMinutes ?? 45);
+    await ctx.db.patch("users", args.userId, {
       proactiveEnabled: args.enabled,
       ...(args.cadenceMinutes !== undefined
-        ? { proactiveCadenceMinutes: Math.max(5, Math.min(240, args.cadenceMinutes)) }
+        ? { proactiveCadenceMinutes: cadence }
         : {}),
+      ...(args.enabled
+        ? { nextProactiveAt: Date.now() + cadence * 60_000 }
+        : { nextProactiveAt: undefined }),
     });
   },
 });
@@ -205,6 +212,13 @@ export const listUsersInternal = internalQuery({
 export const markProactive = internalMutation({
   args: { userId: v.id("users") },
   handler: async (ctx, args) => {
-    await ctx.db.patch(args.userId, { lastProactiveAt: Date.now() });
+    const user = await ctx.db.get("users", args.userId);
+    // Claiming already paused work for eight minutes; an actual delivery moves
+    // the next opening back to the user's selected cadence.
+    const now = Date.now();
+    await ctx.db.patch("users", args.userId, {
+      lastProactiveAt: now,
+      nextProactiveAt: now + (user?.proactiveCadenceMinutes ?? 45) * 60_000,
+    });
   },
 });

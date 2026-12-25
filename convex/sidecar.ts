@@ -26,6 +26,7 @@ export const look = action({
   args: {
     sessionId: v.id("sessions"),
     storageId: v.id("_storage"),
+    displayId: v.optional(v.string()),
     note: v.optional(v.string()),
   },
   handler: async (
@@ -70,6 +71,7 @@ export const look = action({
         sessionId: args.sessionId,
         storageId: args.storageId,
         note: args.note,
+        displayId: args.displayId,
       },
     );
     await ctx.scheduler.runAfter(0, internal.ai.reactToSnapshot, {

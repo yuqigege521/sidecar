@@ -26,7 +26,7 @@ export const reportClient = mutation({
     if (!message) return;
     let userId: typeof args.userId = undefined;
     if (args.userId) {
-      const user = await ctx.db.get(args.userId);
+      const user = await ctx.db.get("users", args.userId);
       if (user && (await canAccessUser(ctx, user))) userId = args.userId;
     }
     await rateLimit(ctx, "errorReports", userId ?? (await callerKey(ctx)));

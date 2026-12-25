@@ -14,7 +14,7 @@ import {
   peekVideoSignature,
   stuckRecheckDue,
 } from "../lib/frames";
-import { dataUrlToBlob, getDesktopBridge, type DesktopBridge } from "../lib/desktop";
+import { dataUrlToBlob, getDesktopBridge, type DesktopBridge, type DesktopDisplay } from "../lib/desktop";
 import {
   isCaptureOptionsUnsupported,
   readCaptureTrack,
@@ -22,7 +22,7 @@ import {
   type CaptureTrackInfo,
 } from "../lib/screenShare";
 import { CADENCES } from "./personas";
-import { errorMessage, uploadBlob } from "./common";
+import { errorMessage, uploadBlob } from "./commonUtils";
 
 export function ScreenPanel({
   sessionId,
@@ -66,6 +66,31 @@ export function ScreenPanel({
   const [budgetHit, setBudgetHit] = useState(false);
   // Present when running inside the Electron shell (electron/preload.cjs).
   const [desktop] = useState<DesktopBridge | null>(() => getDesktopBridge());
+  const [displays, setDisplays] = useState<DesktopDisplay[]>([]);
+  const [displayId, setDisplayId] = useState<string | null>(null);
+  const [changingDisplay, setChangingDisplay] = useState(false);
+  useEffect(() => {
+    if (!desktop?.getDisplays) return;
+    let active = true;
+    void desktop.getDisplays().then((items) => {
+      if (!active) return;
+      setDisplays(items);
+      setDisplayId((current) => current ?? items.find((item) => item.primary)?.id ?? items[0]?.id ?? null);
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, [desktop]);
+
+  const selectDisplay = async (id: string) => {
+    if (!desktop?.setDisplay) return;
+    setChangingDisplay(true);
+    try {
+      const accepted = await desktop.setDisplay(id);
+      if (accepted) setDisplayId(accepted);
+      else onToast(t("这个屏幕当前不可用，请选择另一台"));
+    } finally {
+      setChangingDisplay(false);
+    }
+  };
 
   useEffect(() => {
     return () => {
@@ -96,6 +121,7 @@ export function ScreenPanel({
     getBlob: () => Promise<Blob>,
     auto = false,
     noteArg?: string,
+    displayId?: string,
   ) => {
     if (busyRef.current || !live || pausedRef.current) return;
     // Budget brake: don't even grab/upload while the hour's looks are spent.
@@ -133,6 +159,7 @@ export function ScreenPanel({
         sessionId,
         storageId,
         ...(note ? { note } : {}),
+        ...(displayId ? { displayId } : {}),
       });
       if (res && res.overBudget) {
         budgetUntilRef.current = Date.now() + 5 * 60_000;
@@ -178,10 +205,10 @@ export function ScreenPanel({
   const captureDesktop = async (auto = false, note?: string) => {
     if (!desktop) return;
     await sendScreenshot(async () => {
-      const dataUrl = await desktop.capture();
+      const dataUrl = await desktop.capture(displayId ?? undefined);
       if (!dataUrl) throw new Error(t("没有拿到屏幕画面"));
       return await dataUrlToBlob(dataUrl);
-    }, auto, note);
+    }, auto, note, displayId ?? undefined);
   };
 
   /** What the 「让它看一眼」 button and the auto cadence do in this shell. */
@@ -307,14 +334,31 @@ export function ScreenPanel({
           </h2>
           <p className="mt-0.5 text-xs text-[#7c8088]">
             {desktop
-              ? t("桌面版：直接抓主屏，无需选屏；全局热键 Ctrl+Shift+Space")
+              ? t("桌面版：选择要看的显示器，Ctrl+Shift+Space 抓取")
               : t("共享后每几秒自动抓拍，让它知道你在看什么")}
           </p>
         </div>
         {desktop ? (
-          <span className="shrink-0 whitespace-nowrap rounded-full border border-[#c7d2fe] bg-indigo-50 px-2.5 py-1 text-[10px] font-semibold text-indigo-700">
-            {t("桌面模式")}
-          </span>
+          displays.length > 0 ? (
+            <select
+              value={displayId ?? displays[0].id}
+              disabled={changingDisplay}
+              onChange={(event) => void selectDisplay(event.target.value)}
+              aria-label={t("选择显示器")}
+              title={t("选择显示器")}
+              className="shrink-0 max-w-40 cursor-pointer rounded-full border border-[#c7d2fe] bg-indigo-50 px-2.5 py-1 text-xs font-medium text-indigo-700 focus:outline-none"
+            >
+              {displays.map((display) => (
+                <option key={display.id} value={display.id}>
+                  {display.primary ? t("{0}（主屏）", display.label) : display.label}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <span className="shrink-0 whitespace-nowrap rounded-full border border-[#c7d2fe] bg-indigo-50 px-2.5 py-1 text-[10px] font-semibold text-indigo-700">
+              {t("桌面模式")}
+            </span>
+          )
         ) : sharing ? (
           <button
             onClick={stopShare}
@@ -390,7 +434,7 @@ export function ScreenPanel({
             </p>
             <p className="max-w-xs text-[11px] leading-relaxed text-[#8a867c]">
               {desktop
-                ? t("点「让它看一眼」，或按 Ctrl+Shift+Space（托盘菜单也行）— 会直接抓主屏发给搭子")
+                ? t("点「让它看一眼」，或按 Ctrl+Shift+Space（托盘菜单也行）— 会抓当前选中的屏幕发给搭子")
                 : t("优先选「共享整个屏幕」；只想看一个应用时再选「选择窗口」。共享后会立刻抓第一帧")}
             </p>
           </div>
@@ -467,7 +511,7 @@ export function ScreenPanel({
         {t("截图只存在你自己的 Convex 部署里，24 小时后自动删除，也可以随时暂停或清空；")}
         {" "}
         {desktop
-          ? t("桌面版抓的是主屏，不会弹选择框。")
+          ? t("抓取当前选中的屏幕，不会弹选择框。")
           : t("共享时浏览器顶部会显示提示。")}
       </p>
     </section>

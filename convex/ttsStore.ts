@@ -20,7 +20,7 @@ export const saveClip = internalMutation({
       .first();
     if (existing) {
       await ctx.storage.delete(existing.storageId);
-      await ctx.db.patch(existing._id, { storageId: args.storageId });
+      await ctx.db.patch("ttsClips", existing._id, { storageId: args.storageId });
       return existing._id;
     }
     return await ctx.db.insert("ttsClips", {

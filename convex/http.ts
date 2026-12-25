@@ -48,6 +48,13 @@ http.route({
   handler: serveIndex,
 });
 
+// Reloads and browser back/forward on a shared conversation URL.
+http.route({
+  pathPrefix: "/s/",
+  method: "GET",
+  handler: serveIndex,
+});
+
 // WorkOS AuthKit redirects back here after sign-in; the SPA handles the code.
 http.route({
   path: "/callback",

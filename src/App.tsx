@@ -6,7 +6,8 @@
 // engine is src/lib/speech.ts.
 
 import { useState } from "react";
-import { WORKOS_ENABLED, DeviceRoot, WorkosRoot } from "./ui/Auth";
+import { WORKOS_ENABLED } from "./lib/workosAuth";
+import { DeviceRoot, WorkosRoot } from "./ui/Auth";
 
 export default function App() {
   // “先试用” skips the WorkOS gate and uses the device-local sign-in.

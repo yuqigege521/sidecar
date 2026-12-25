@@ -37,7 +37,7 @@ export const registerFile = internalMutation({
       .first();
     if (existing) {
       await ctx.storage.delete(existing.storageId);
-      await ctx.db.patch(existing._id, {
+      await ctx.db.patch("siteFiles", existing._id, {
         storageId: args.storageId,
         contentType: args.contentType ?? contentTypeFor(path),
       });
@@ -61,10 +61,10 @@ export const listFiles = internalQuery({
 export const removeFile = internalMutation({
   args: { fileId: v.id("siteFiles") },
   handler: async (ctx, args) => {
-    const file = await ctx.db.get(args.fileId);
+    const file = await ctx.db.get("siteFiles", args.fileId);
     if (!file) return;
     await ctx.storage.delete(file.storageId);
-    await ctx.db.delete(args.fileId);
+    await ctx.db.delete("siteFiles", args.fileId);
   },
 });
 

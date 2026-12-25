@@ -12,7 +12,10 @@ import {
   type Lang,
 } from "../lib/i18n";
 import { getDesktopBridge } from "../lib/desktop";
-import { errorMessage, clearUnread, BrandMark } from "./common";
+import { stopSpeaking } from "../lib/speech";
+import { readSessionSelection, sessionPath, sessionIdFromPath } from "../lib/sessionRoute";
+import { BrandMark } from "./common";
+import { errorMessage, clearUnread } from "./commonUtils";
 import { SessionView } from "./SessionView";
 import { Landing } from "./Landing";
 import { ProfileView } from "./ProfileView";
@@ -64,7 +67,9 @@ export function AppShell({
   onSignOut?: () => void;
   loading?: React.ReactNode;
 }) {
-  const [selectedId, setSelectedId] = useState<Id<"sessions"> | null>(null);
+  const [selectedId, setSelectedId] = useState<Id<"sessions"> | null>(() =>
+    readSessionSelection(),
+  );
   // Personal center (account + usage) replaces the landing / session view.
   const [profileOpen, setProfileOpen] = useState(false);
   // Set when the user entered via “语音开聊”: the voice panel starts itself.
@@ -75,11 +80,29 @@ export function AppShell({
     sessionId: Id<"sessions">,
     options?: { voice?: boolean },
   ) => {
+    stopSpeaking();
     setAutoVoice(Boolean(options?.voice));
     setSelectedId(sessionId);
   };
+  const closeSession = () => {
+    stopSpeaking();
+    window.history.replaceState(null, "", "/");
+    setSelectedId(null);
+    setAutoVoice(false);
+  };
+  const openProfile = () => {
+    stopSpeaking();
+    window.history.replaceState(null, "", "/");
+    setProfileOpen(true);
+  };
+  const signOut = () => {
+    stopSpeaking();
+    window.history.replaceState(null, "", "/");
+    onSignOut?.();
+  };
   const setNickname = useMutation(api.users.setNickname);
   const reportClientError = useMutation(api.errors.reportClient);
+  const heartbeat = useMutation(api.engagement.heartbeat);
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState("");
   const [savingName, setSavingName] = useState(false);
@@ -100,14 +123,38 @@ export function AppShell({
     }
   };
 
-  // Switching accounts (or signing out) must not leave the previous user's
-  // conversation on screen.
+  // Remember actual app activity, not just the last login, for proactive
+  // eligibility. No audio is sent along with this lightweight heartbeat.
   useEffect(() => {
-    setSelectedId(null);
-    setAutoVoice(false);
-    setEditingName(false);
-    setProfileOpen(false);
-  }, [userId]);
+    if (!userId || user?.proactiveEnabled === false) return;
+    const send = () => {
+      void heartbeat({ userId }).catch(() => undefined);
+    };
+    send();
+    const interval = window.setInterval(send, 30_000);
+    return () => window.clearInterval(interval);
+  }, [heartbeat, userId, user?.proactiveEnabled]);
+
+  // Open sessions as stable links; no reload or external redirect is involved.
+  useEffect(() => {
+    const target = selectedId && !profileOpen ? sessionPath(selectedId) : "/";
+    if (window.location.pathname !== target) {
+      window.history.pushState(null, "", target);
+    }
+  }, [selectedId, profileOpen]);
+
+  useEffect(() => {
+    const onPopState = () => {
+      stopSpeaking();
+      setSelectedId(sessionIdFromPath(window.location.pathname));
+      setProfileOpen(false);
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+
+  // With user._id as the shell's key, React resets conversation state and UI
+  // overlays automatically on an account change instead of syncing them in an effect.
 
   // Desktop shell: keep the tray / notifications in the interface language.
   useEffect(() => {
@@ -233,7 +280,7 @@ export function AppShell({
               )}
               <button
                 type="button"
-                onClick={() => setProfileOpen(true)}
+                onClick={openProfile}
                 title={t("个人中心 · 用量")}
                 className="hidden shrink-0 rounded-full border border-[#e3ddd2] bg-white px-2.5 py-1 text-[11px] font-medium text-[#6b6e76] transition hover:border-[#101114] hover:text-[#101114] sm:inline-block"
               >
@@ -241,7 +288,7 @@ export function AppShell({
               </button>
               <button
                 type="button"
-                onClick={() => setProfileOpen(true)}
+                onClick={openProfile}
                 title={t("个人中心")}
                 aria-label={t("个人中心")}
                 className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[#101114] text-xs font-bold text-white transition hover:opacity-85"
@@ -251,7 +298,7 @@ export function AppShell({
               {onSignOut ? (
                 <button
                   type="button"
-                  onClick={onSignOut}
+                  onClick={signOut}
                   className="rounded-full border border-[#e3ddd2] bg-white px-2.5 py-1 text-[11px] font-medium text-[#6b6e76] transition hover:border-[#101114] hover:text-[#101114]"
                 >
                   {t("退出")}
@@ -273,16 +320,13 @@ export function AppShell({
             user={user}
             onBack={() => setProfileOpen(false)}
             onToast={setToast}
-            onSignOut={onSignOut}
+            onSignOut={signOut}
           />
         ) : selectedId ? (
           <SessionView
             sessionId={selectedId}
             autoVoice={autoVoice}
-            onBack={() => {
-              setSelectedId(null);
-              setAutoVoice(false);
-            }}
+            onBack={closeSession}
             onToast={setToast}
           />
         ) : (

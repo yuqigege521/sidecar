@@ -52,7 +52,7 @@ export const saveMemories = internalMutation({
 export const setMemorySupermemoryId = internalMutation({
   args: { memoryId: v.id("memories"), supermemoryId: v.string() },
   handler: async (ctx, args) => {
-    await ctx.db.patch(args.memoryId, { supermemoryId: args.supermemoryId });
+    await ctx.db.patch("memories", args.memoryId, { supermemoryId: args.supermemoryId });
   },
 });
 
@@ -82,10 +82,10 @@ export const listMemories = query({
 export const deleteMemory = mutation({
   args: { memoryId: v.id("memories") },
   handler: async (ctx, args) => {
-    const memory = await ctx.db.get(args.memoryId);
+    const memory = await ctx.db.get("memories", args.memoryId);
     if (!memory) return;
     await assertCanAccessUser(ctx, memory.userId);
-    await ctx.db.delete(args.memoryId);
+    await ctx.db.delete("memories", args.memoryId);
     // “忘掉这条” must forget it in Supermemory too, or it can resurface in the
     // profile that gets merged back into the prompt.
     await ctx.scheduler.runAfter(0, internal.supermemory.forget, {
@@ -101,13 +101,13 @@ export const deleteMemory = mutation({
 export const updateMemory = mutation({
   args: { memoryId: v.id("memories"), text: v.string() },
   handler: async (ctx, args) => {
-    const memory = await ctx.db.get(args.memoryId);
+    const memory = await ctx.db.get("memories", args.memoryId);
     if (!memory) throw new Error("找不到这条记忆");
     await assertCanAccessUser(ctx, memory.userId);
     const text = args.text.trim().slice(0, 200);
     if (!text) throw new Error("记忆不能为空");
     if (text === memory.text) return;
-    await ctx.db.patch(args.memoryId, { text });
+    await ctx.db.patch("memories", args.memoryId, { text });
     // Keep Supermemory in step: forget the old wording, store the new one.
     await ctx.scheduler.runAfter(0, internal.memorySync.syncMemoryAfterEdit, {
       namespace: memory.userId,

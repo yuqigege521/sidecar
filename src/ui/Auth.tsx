@@ -9,31 +9,15 @@ import { type Doc } from "../../convex/_generated/dataModel";
 import { t } from "../lib/i18n";
 import { authCleanupUrl } from "../lib/authRedirect";
 import { FEATURES } from "./personas";
-import { errorMessage, OrbHero } from "./common";
+import { OrbHero } from "./common";
+import { errorMessage } from "./commonUtils";
 import { DemoShowcase } from "./DemoShowcase";
 import { AppShell } from "./AppShell";
 
 // WorkOS AuthKit is enabled when a client id is baked in at build time
 // (src/main.tsx then wraps the app in AuthKitProvider). Without it the app
 // falls back to the device-based nickname sign-in.
-export const WORKOS_ENABLED = Boolean(import.meta.env.VITE_WORKOS_CLIENT_ID);
-
-/** A human name from the AuthKit profile: full name, else the email's local part. */
-export function workosDisplayName(
-  profile:
-    | { firstName?: string | null; lastName?: string | null; email?: string | null }
-    | null
-    | undefined,
-): string {
-  const full = [profile?.firstName, profile?.lastName]
-    .map((part) => part?.trim())
-    .filter(Boolean)
-    .join(" ")
-    .trim();
-  if (full) return full.slice(0, 24);
-  const local = profile?.email?.split("@")[0]?.trim();
-  return local ? local.slice(0, 24) : "";
-}
+import { workosDisplayName } from "../lib/workosAuth";
 
 export type Gate = React.ReactNode;
 
@@ -162,7 +146,7 @@ export function DeviceRoot() {
     </GateHero>
   );
 
-  return <AppShell user={user} gate={gate} />;
+  return <AppShell key={user?._id ?? "guest"} user={user} gate={gate} />;
 }
 
 /** WorkOS AuthKit sign-in: real accounts (email code / OAuth via WorkOS). */
@@ -282,7 +266,7 @@ export function WorkosRoot() {
           }}
           className="text-[11px] text-[#6b6e76] underline decoration-[#c9c2b5] underline-offset-2 transition hover:text-[#101114]"
         >
-          {t("先不登录，试用一下（数据只留在这台设备）")}
+          {t("先不登录，试用一下（聊天与屏幕内容会交给云端 AI 处理）")}
         </button>
       </div>
     </GateHero>
@@ -290,6 +274,7 @@ export function WorkosRoot() {
 
   return (
     <AppShell
+      key={user?._id ?? "guest"}
       user={user}
       gate={gate}
       loading={loading}

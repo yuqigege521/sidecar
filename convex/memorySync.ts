@@ -3,7 +3,6 @@
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { internalAction } from "./_generated/server";
-import type { Id } from "./_generated/dataModel";
 
 /**
  * After the user edits a remembered fact: forget the old wording in
@@ -40,7 +39,7 @@ export const syncMemoryAfterEdit = internalAction({
       );
       if (saved.ok && saved.id) {
         await ctx.runMutation(internal.memories.setMemorySupermemoryId, {
-          memoryId: args.memoryId as Id<"memories">,
+          memoryId: args.memoryId,
           supermemoryId: saved.id,
         });
       }
@@ -72,7 +71,7 @@ export const rememberMemory = internalAction({
       );
       if (saved.ok && saved.id) {
         await ctx.runMutation(internal.memories.setMemorySupermemoryId, {
-          memoryId: args.memoryId as Id<"memories">,
+          memoryId: args.memoryId,
           supermemoryId: saved.id,
         });
       }

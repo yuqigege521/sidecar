@@ -17,7 +17,7 @@ const workosRedirectUri =
   (import.meta.env.VITE_WORKOS_REDIRECT_URI as string | undefined) ??
   `${window.location.origin}/callback`;
 
-function Root() {
+export default function Root() {
   if (!workosClientId) {
     return (
       <ConvexProvider client={convex}>

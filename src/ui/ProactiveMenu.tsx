@@ -5,7 +5,7 @@ import { useMutation } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import { type Doc } from "../../convex/_generated/dataModel";
 import { t } from "../lib/i18n";
-import { errorMessage } from "./common";
+import { errorMessage } from "./commonUtils";
 
 const CADENCE_OPTIONS = [
   { label: t("偶尔"), minutes: 90 },

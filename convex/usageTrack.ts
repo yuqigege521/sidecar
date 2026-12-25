@@ -30,16 +30,13 @@ export async function trackUsage(
 ): Promise<void> {
   if (!args.userId) return;
   try {
-    let usage: LlmUsageLike = args.usage as LlmUsageLike;
-    if (
-      usage &&
-      typeof (usage as PromiseLike<LlmUsageLike>).then === "function"
-    ) {
-      try {
-        usage = await (usage as PromiseLike<LlmUsageLike>);
-      } catch {
-        usage = undefined;
-      }
+    let usage: LlmUsageLike;
+    try {
+      // A plain object, null/undefined and the SDK's promised stream usage all
+      // have the same awaited result type; no mispredictive runtime narrowing.
+      usage = await args.usage;
+    } catch {
+      usage = undefined;
     }
     const inputTokens = Math.max(0, Math.round(usage?.inputTokens ?? 0));
     const outputTokens = Math.max(0, Math.round(usage?.outputTokens ?? 0));

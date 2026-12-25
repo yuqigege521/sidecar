@@ -41,10 +41,12 @@ export default defineSchema({
     // Interface language the user picked ("zh" | "en"): replies follow it.
     lang: v.optional(v.string()),
     createdAt: v.number(),
+    nextProactiveAt: v.optional(v.number()),
     lastSeenAt: v.number(),
   })
     .index("by_device", ["deviceId"])
-    .index("by_workos", ["workosId"]),
+    .index("by_workos", ["workosId"])
+    .index("by_next_proactive_at", ["nextProactiveAt"]),
 
   sessions: defineTable({
     userId: v.optional(v.id("users")),
@@ -65,6 +67,8 @@ export default defineSchema({
     storageId: v.id("_storage"),
     takenAt: v.number(),
     note: v.optional(v.string()),
+    // For desktop captures: which physical monitor owns the normalized frame?
+    displayId: v.optional(v.string()),
     // What the model said the user was doing on screen (“在玩《英雄联盟》”).
     activity: v.optional(v.string()),
   })
@@ -147,6 +151,19 @@ export default defineSchema({
   })
     .index("by_user_at", ["userId", "at"])
     .index("by_at", ["at"]),
+
+  // Durable, resumable deletion requests. Child rows/files are removed in
+  // small batches so "erase everything" never quietly stops at 500 rows.
+  cleanupJobs: defineTable({
+    userId: v.id("users"),
+    kind: v.union(v.literal("session"), v.literal("account")),
+    pendingSessionIds: v.array(v.id("sessions")),
+    stage: v.union(v.literal("sessions"), v.literal("other"), v.literal("done")),
+    startedAt: v.number(),
+    updatedAt: v.number(),
+    attempts: v.number(),
+  })
+    .index("by_user_created", ["userId", "startedAt"]),
 
   // Error log for the personal center: client page errors / unhandled
   // rejections and server-side failures (a failed LLM call etc.). 30-day

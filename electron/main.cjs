@@ -26,6 +26,7 @@ const {
 } = require("electron");
 const path = require("node:path");
 const { format: fillShell, shellStrings } = require("./shell-i18n.cjs");
+const { availableDisplays, displayInfo, focusPixels } = require("./displays.cjs");
 
 const DEV = process.argv.includes("--dev");
 const SMOKE = process.argv.includes("--smoke");
@@ -44,6 +45,23 @@ let win = null;
 let tray = null;
 let pointerWin = null;
 let pointerTimer = null;
+let selectedDisplayId = null;
+
+/** The capture source explicitly selected by the renderer (not guessed by UI). */
+function chosenDisplay(id) {
+  return availableDisplays(screen.getAllDisplays(), id ?? screen.getPrimaryDisplay().id, screen.getPrimaryDisplay().id);
+}
+
+function displayBounds(id) {
+  const display = chosenDisplay(id ?? selectedDisplayId);
+  return display ? display.bounds : screen.getPrimaryDisplay().bounds;
+}
+
+function displayChoices() {
+  const primary = screen.getPrimaryDisplay();
+  return screen.getAllDisplays().map((display) => displayInfo(display, primary.id));
+}
+
 let unreadCount = 0;
 let quitting = false;
 // Interface language of the renderer, reported over IPC (sidecar:lang):
@@ -55,9 +73,11 @@ function S(key, ...args) {
   return fillShell(shellStrings(shellLang)[key] ?? key, ...args);
 }
 
-/** Capture the primary screen as a JPEG data URL (no picker dialog). */
-async function captureScreen() {
-  const display = screen.getPrimaryDisplay();
+/** Capture the selected display as a JPEG data URL (no browser picker). */
+async function captureScreen(displayId) {
+  const display = chosenDisplay(displayId ?? selectedDisplayId);
+  if (!display) return null;
+  selectedDisplayId = display.id;
   const { width, height } = display.size;
   const maxEdge = 1280;
   const scale = Math.min(1, maxEdge / Math.max(width, height));
@@ -68,10 +88,13 @@ async function captureScreen() {
       height: Math.max(64, Math.round(height * scale)),
     },
   });
-  if (!sources.length) return null;
-  const primary =
-    sources.find((s) => String(s.display_id) === String(display.id)) ?? sources[0];
-  const jpeg = primary.thumbnail.toJPEG(78);
+  const capture = sources.find((source) => String(source.display_id) === String(display.id));
+  // Never silently substitute a different screen if this pick is unavailable.
+  if (!capture) {
+    console.error("Screen capture source unavailable for selected display", display.id);
+    return null;
+  }
+  const jpeg = capture.thumbnail.toJPEG(78);
   if (!jpeg || jpeg.length === 0) return null;
   return `data:image/jpeg;base64,${jpeg.toString("base64")}`;
 }
@@ -106,9 +129,14 @@ function hidePointer() {
 }
 
 /** Lazily create the click-through transparent window that draws the ring. */
-function ensurePointerWindow() {
-  if (pointerWin && !pointerWin.isDestroyed()) return pointerWin;
-  const bounds = screen.getPrimaryDisplay().bounds;
+function ensurePointerWindow(displayId) {
+  const bounds = displayBounds(displayId);
+  if (pointerWin && !pointerWin.isDestroyed()) {
+    // A later frame can belong to a different monitor from the previous frame.
+    pointerWin.setBounds(bounds);
+    return pointerWin;
+  }
+
   pointerWin = new BrowserWindow({
     x: bounds.x,
     y: bounds.y,
@@ -156,14 +184,8 @@ function showPoint(payload) {
     return;
   }
   try {
-    const overlay = ensurePointerWindow();
-    const bounds = screen.getPrimaryDisplay().bounds;
-    const rect = {
-      x: Math.max(0, Math.min(0.98, focus.x)) * bounds.width,
-      y: Math.max(0, Math.min(0.98, focus.y)) * bounds.height,
-      w: Math.min(1, Math.max(0.02, focus.w)) * bounds.width,
-      h: Math.min(1, Math.max(0.02, focus.h)) * bounds.height,
-    };
+    const overlay = ensurePointerWindow(payload.displayId);
+    const rect = focusPixels(focus, displayBounds(payload.displayId));
     const text =
       typeof payload.text === "string" ? payload.text.trim().slice(0, 80) : "";
     // Optional ring colour (#rrggbb) so the ring can match the persona.
@@ -384,9 +406,14 @@ if (!gotLock) {
 
   app.whenReady().then(() => {
     allowMediaPermissions();
-    ipcMain.handle("sidecar:capture", async () => {
+    ipcMain.handle("sidecar:displays", () => displayChoices());
+    ipcMain.handle("sidecar:display", (_event, displayId) => {
+      selectedDisplayId = displayId;
+      return chosenDisplay(selectedDisplayId)?.id ? String(chosenDisplay(selectedDisplayId).id) : null;
+    });
+    ipcMain.handle("sidecar:capture", async (_event, displayId) => {
       try {
-        return await captureScreen();
+        return await captureScreen(displayId);
       } catch (error) {
         console.error("capture failed:", error);
         return null;

@@ -44,4 +44,12 @@ crons.interval(
   { retentionDays: 30 },
 );
 
+// Recovery for cleanup batches that were interrupted by a network/action error.
+crons.interval(
+  "resume stuck cleanup jobs",
+  { hours: 1 },
+  internal.cleanupTasks.resumeStalledCleanups,
+  {},
+);
+
 export default crons;

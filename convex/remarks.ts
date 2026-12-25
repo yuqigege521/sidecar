@@ -82,7 +82,7 @@ export const regenerateLastReply = mutation({
     const trailing = recent
       .slice(0, userIndex)
       .filter((remark) => remark.role === "agent");
-    for (const remark of trailing) await ctx.db.delete(remark._id);
+    for (const remark of trailing) await ctx.db.delete("remarks", remark._id);
     await ctx.scheduler.runAfter(0, internal.ai.replyToUser, {
       sessionId: args.sessionId,
       text: lastUser.text,
@@ -162,7 +162,7 @@ export const updateAgentRemark = internalMutation({
       Object.entries(patch).filter(([, value]) => value !== undefined),
     );
     if (Object.keys(filtered).length === 0) return;
-    await ctx.db.patch(remarkId, filtered);
+    await ctx.db.patch("remarks", remarkId, filtered);
   },
 });
 
@@ -170,8 +170,8 @@ export const updateAgentRemark = internalMutation({
 export const deleteAgentRemark = internalMutation({
   args: { remarkId: v.id("remarks") },
   handler: async (ctx, args) => {
-    const remark = await ctx.db.get(args.remarkId);
-    if (remark) await ctx.db.delete(args.remarkId);
+    const remark = await ctx.db.get("remarks", args.remarkId);
+    if (remark) await ctx.db.delete("remarks", args.remarkId);
   },
 });
 
@@ -232,7 +232,7 @@ export const listRemarks = query({
     );
     const urlById = new Map<string, string | null>();
     for (const snapshotId of snapshotIds) {
-      const snapshot = await ctx.db.get(snapshotId);
+      const snapshot = await ctx.db.get("snapshots", snapshotId);
       urlById.set(
         snapshotId,
         snapshot ? await ctx.storage.getUrl(snapshot.storageId) : null,

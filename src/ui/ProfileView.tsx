@@ -17,12 +17,12 @@ const USAGE_KIND_LABELS: Record<string, string> = {
   search: t("联网搜索"),
 };
 
-export function formatUsd(value: number): string {
+function formatUsd(value: number): string {
   if (!value) return "$0";
   return value < 0.01 ? `$${value.toFixed(4)}` : `$${value.toFixed(2)}`;
 }
 
-export function formatCount(value: number): string {
+function formatCount(value: number): string {
   return Math.round(value).toLocaleString(langTag());
 }
 

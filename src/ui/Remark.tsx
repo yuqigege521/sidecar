@@ -164,11 +164,13 @@ export function RemarkShot({
   focus,
   text,
   ringColor,
+  displayId,
 }: {
   url: string;
   focus?: FocusBox;
   text: string;
   ringColor?: string;
+  displayId?: string;
 }) {
   const [zoom, setZoom] = useState(false);
   const [desktop] = useState<DesktopBridge | null>(() => getDesktopBridge());
@@ -193,7 +195,7 @@ export function RemarkShot({
         {canPoint && (
           <button
             type="button"
-            onClick={() => desktop?.point?.(focus as FocusBox, text, ringColor)}
+            onClick={() => desktop?.point?.(focus as FocusBox, text, ringColor, displayId)}
             className="rounded-full border border-rose-200 bg-white px-2.5 py-1 text-[11px] font-medium text-rose-600 transition hover:border-rose-400"
           >
             {t("在屏幕上指出来")}
@@ -215,10 +217,12 @@ export function RemarkShot({
 export function RemarkCard({
   remark,
   snapshotUrl,
+  snapshotDisplayId,
   persona,
 }: {
   remark: Doc<"remarks"> & { snapshotUrl?: string | null };
   snapshotUrl?: string | null;
+  snapshotDisplayId?: string;
   persona: PersonaId;
 }) {
   if (remark.role === "user") {
@@ -306,6 +310,7 @@ export function RemarkCard({
             focus={(remark as { focus?: FocusBox }).focus}
             text={displayText}
             ringColor={PERSONA_RING[persona]}
+            displayId={snapshotDisplayId}
           />
         )}
       </div>

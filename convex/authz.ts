@@ -24,7 +24,7 @@ export async function assertCanAccessUser(
   ctx: Ctx,
   userId: Id<"users">,
 ): Promise<Doc<"users">> {
-  const user = await ctx.db.get(userId);
+  const user = await ctx.db.get("users", userId);
   if (!user) throw new Error("找不到这个用户");
   if (!(await canAccessUser(ctx, user))) {
     throw new Error("这是另一个账号的数据");
@@ -37,7 +37,7 @@ export async function assertCanAccessSession(
   ctx: Ctx,
   sessionId: Id<"sessions">,
 ): Promise<Doc<"sessions"> | null> {
-  const session = await ctx.db.get(sessionId);
+  const session = await ctx.db.get("sessions", sessionId);
   if (!session) return null;
   if (session.userId) await assertCanAccessUser(ctx, session.userId);
   return session;

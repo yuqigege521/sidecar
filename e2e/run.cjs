@@ -148,8 +148,12 @@ async function checkGate() {
     check("html lang flips to en", enState.lang === "en", enState.lang);
     check("title is English", /companion|voice/i.test(enState.title), enState.title);
     check("preference stored", enState.stored === "en", String(enState.stored));
-    check("gate copy is English", enText.includes("Sign in with WorkOS") && enText.includes("Skip sign-in"));
+    check("gate copy is English", enText.includes("Sign in with WorkOS") && enText.includes("Try without an account"));
     check("demo copy is English", enText.includes("What hanging out with it looks like"));
+    check(
+      "English trial privacy wording remains explicit",
+      enText.includes("processed by cloud AI"),
+    );
     check("no Chinese UI text left", !/[\u4e00-\u9fff]/.test(enText.replace(/中文/g, "")));
     await page.screenshot({ path: path.join(OUT_DIR, "gate-en.png") });
 
@@ -176,6 +180,7 @@ async function checkGate() {
 // ---------------------------------------------------------------------------
 async function installStreamingMock(page) {
   await page.evaluateOnNewDocument(() => {
+    window.__sttConnections = 0;
     const NativeWebSocket = window.WebSocket;
     class FakeStreamingSocket {
       constructor() {
@@ -185,6 +190,7 @@ async function installStreamingMock(page) {
         this.onclose = null;
         this.onerror = null;
         window.__sidecarStt = this;
+        window.__sttConnections += 1;
         setTimeout(() => { this.readyState = 1; }, 20);
       }
       send() {}
@@ -473,8 +479,36 @@ async function checkDeviceFlow() {
       await sleep(2200);
       bubbles = await userBubbles();
       check("lone fillers do not become questions", bubbles.length === beforeFillers && !bubbles.some((text) => /^嗯[。.!！]*$/.test(text)), JSON.stringify(bubbles));
-      await clickButtonText(page, "结束语音");
-      await sleep(400);
+      // A real unexpected WS close is enough to test bounded reconnect and
+      // cancellation; no permission prompt or real AssemblyAI WS is involved.
+      const firstConnectionCount = await page.evaluate(() => window.__sttConnections);
+      await page.evaluate(() => window.__sidecarStt.close());
+      let recovered = false;
+      for (let i = 0; i < 40; i++) {
+        await sleep(250);
+        const count = await page.evaluate(() => window.__sttConnections);
+        if (count > firstConnectionCount) {
+          recovered = true;
+          break;
+        }
+      }
+      check("an unexpected disconnect reconnects once", recovered);
+      if (recovered) {
+        await page.evaluate(() => window.__sidecarStt.emit({ type: "Begin" }));
+      }
+      const beforeStop = await page.evaluate(() => window.__sttConnections);
+      await page.evaluate(() => window.__sidecarStt.close());
+      await sleep(250);
+      const stopped = (await clickButtonText(page, "结束语音")) || (await clickButtonText(page, "取消"));
+      await sleep(1800);
+      check(
+        "manually stopping cancels the next reconnect",
+        stopped && (await page.evaluate(() => window.__sttConnections)) === beforeStop,
+      );
+      check(
+        "stopping clears the stale reconnect caption",
+        !(await bodyText(page)).includes("秒后重连"),
+      );
     }
 
     // The merged message may already be answered; typed chat stays usable in
@@ -510,6 +544,22 @@ async function checkDeviceFlow() {
       check("agent replied to the message", replied);
     }
     await page.screenshot({ path: path.join(OUT_DIR, "device-chat.png") });
+
+    const sessionPathname = await page.evaluate(() => window.location.pathname);
+    check("conversation has a stable /s/:id permalink", /^\/s\/[A-Za-z0-9_-]{6,100}$/.test(sessionPathname), sessionPathname);
+    await page.reload({ waitUntil: "networkidle2", timeout: 60000 });
+    await settle(page, 1800);
+    check(
+      "refresh restores the same conversation",
+      (await bodyText(page)).includes("e2e ping") &&
+        (await page.evaluate(() => window.location.pathname)) === sessionPathname,
+    );
+    await page.goBack();
+    await settle(page, 1600);
+    check("browser Back returns to the landing page", /最近的对话/.test(await bodyText(page)));
+    await page.goForward();
+    await settle(page, 1600);
+    check("browser Forward reopens the same conversation", (await bodyText(page)).includes("e2e ping"));
 
     // Full-screen selection with a real canvas-backed capture stream. This
     // exercises the browser options as well as video metadata/canvas capture.

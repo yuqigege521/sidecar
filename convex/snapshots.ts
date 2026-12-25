@@ -9,6 +9,7 @@ import {
 } from "./_generated/server";
 import { assertCanAccessSession } from "./authz";
 import { LOOK_BUDGET_PER_HOUR } from "./lookBudget";
+import { frameTimeline } from "./frameTimeline";
 
 /** Save the screenshot row, then let the agent react in the background. */
 export const recordSnapshot = internalMutation({
@@ -16,6 +17,7 @@ export const recordSnapshot = internalMutation({
     sessionId: v.id("sessions"),
     storageId: v.id("_storage"),
     note: v.optional(v.string()),
+    displayId: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     return await ctx.db.insert("snapshots", {
@@ -23,6 +25,7 @@ export const recordSnapshot = internalMutation({
       storageId: args.storageId,
       takenAt: Date.now(),
       note: args.note,
+      displayId: args.displayId,
     });
   },
 });
@@ -31,9 +34,9 @@ export const recordSnapshot = internalMutation({
 export const setSnapshotActivity = internalMutation({
   args: { snapshotId: v.id("snapshots"), activity: v.string() },
   handler: async (ctx, args) => {
-    const snapshot = await ctx.db.get(args.snapshotId);
+    const snapshot = await ctx.db.get("snapshots", args.snapshotId);
     if (!snapshot) return;
-    await ctx.db.patch(args.snapshotId, { activity: args.activity.slice(0, 40) });
+    await ctx.db.patch("snapshots", args.snapshotId, { activity: args.activity.slice(0, 40) });
   },
 });
 
@@ -51,6 +54,18 @@ export const latestActivityInternal = internalQuery({
       (snapshot) => snapshot.activity && now - snapshot.takenAt < 20 * 60 * 1000,
     );
     return hit?.activity ?? null;
+  },
+});
+
+export const sceneTimelineInternal = internalQuery({
+  args: { sessionId: v.id("sessions") },
+  handler: async (ctx, args) => {
+    const recent = await ctx.db
+      .query("snapshots")
+      .withIndex("by_session", (q) => q.eq("sessionId", args.sessionId))
+      .order("desc")
+      .take(12);
+    return frameTimeline(recent, Date.now());
   },
 });
 
@@ -75,7 +90,7 @@ export const latestActivityInfoInternal = internalQuery({
 
 export const getSnapshotInternal = internalQuery({
   args: { snapshotId: v.id("snapshots") },
-  handler: async (ctx, args) => await ctx.db.get(args.snapshotId),
+  handler: async (ctx, args) => await ctx.db.get("snapshots", args.snapshotId),
 });
 
 /** Most recent snapshots (newest first) for building screen context. */

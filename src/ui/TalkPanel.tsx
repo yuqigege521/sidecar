@@ -6,12 +6,8 @@ import { api } from "../../convex/_generated/api";
 import { type Id } from "../../convex/_generated/dataModel";
 import { t } from "../lib/i18n";
 import { stopSpeaking } from "../lib/speech";
-import {
-  errorMessage,
-  ensureNotifyPermission,
-  uploadBlob,
-  MicIcon,
-} from "./common";
+import { MicIcon } from "./common";
+import { errorMessage, ensureNotifyPermission, uploadBlob } from "./commonUtils";
 
 export function TalkPanel({
   sessionId,

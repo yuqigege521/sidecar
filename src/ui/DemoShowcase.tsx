@@ -1,9 +1,10 @@
 // The scripted landing-page demo: a Friday-evening snippet played back with
 // the same bubbles and chips as the real feed.
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { t } from "../lib/i18n";
 import { PERSONA_PAL, type PersonaId } from "./personas";
+import { useSeenOnce } from "./useSeenOnce";
 import {
   Orb,
   PersonaIcon,
@@ -67,32 +68,6 @@ const DEMO_MEMORIES = [
     color: "border-amber-200 bg-amber-50 text-amber-800",
   },
 ];
-
-/** True once the element has entered the viewport (stays true afterwards). */
-export function useSeenOnce(ref: React.RefObject<Element | null>): boolean {
-  const [seen, setSeen] = useState(false);
-  useEffect(() => {
-    if (seen) return;
-    const node = ref.current;
-    if (!node) return;
-    if (typeof IntersectionObserver === "undefined") {
-      setSeen(true);
-      return;
-    }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          setSeen(true);
-          observer.disconnect();
-        }
-      },
-      { threshold: 0.25 },
-    );
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [ref, seen]);
-  return seen;
-}
 
 /**
  * The demo transcript on the home page. Uses the same bubble/chip styles as

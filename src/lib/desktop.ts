@@ -3,14 +3,24 @@
 /** Normalized rectangle (0..1 of the screenshot) the agent is pointing at. */
 export type FocusBox = { x: number; y: number; w: number; h: number };
 
+export type DesktopDisplay = {
+  id: string;
+  label: string;
+  primary: boolean;
+  bounds: { x: number; y: number; width: number; height: number };
+};
+
 export type DesktopBridge = {
   isDesktop: true;
   /** Capture the primary screen now; resolves to a JPEG data URL or null. */
-  capture: () => Promise<string | null>;
+  capture: (displayId?: string) => Promise<string | null>;
+  /** Select a physical screen and the overlay’s coordinate space. */
+  setDisplay?: (displayId: string) => Promise<string | null>;
+  getDisplays?: () => Promise<DesktopDisplay[]>;
   /** Subscribe to captures triggered by the global hotkey / tray menu. */
   onCapture: (callback: (dataUrl: string) => void) => () => void;
   /** Draw a temporary ring on the primary screen around a normalized box. */
-  point?: (focus: FocusBox, text?: string, color?: string) => void;
+  point?: (focus: FocusBox, text?: string, color?: string, displayId?: string) => void;
   /** Show the unread count in the tray tooltip (0 clears it). */
   setUnread?: (count: number) => void;
   /** Tell the shell the interface language ("zh" | "en"): tray + notifications follow. */

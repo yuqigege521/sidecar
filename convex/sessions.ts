@@ -13,6 +13,7 @@ import {
   personaValidator,
 } from "./schema";
 import { assertCanAccessSession, assertCanAccessUser } from "./authz";
+import { enqueueAndSchedule } from "./cleanupTasks";
 import { callerKey, rateLimit } from "./rates";
 import type { Id } from "./_generated/dataModel";
 
@@ -56,7 +57,7 @@ export const startSession = mutation({
     if (args.userId) await assertCanAccessUser(ctx, args.userId);
     await rateLimit(ctx, "sessions", args.userId ?? "anon");
     return await insertSession(ctx, {
-      persona: args.persona as Persona,
+      persona: args.persona,
       title: args.title,
       userId: args.userId,
     });
@@ -84,18 +85,18 @@ export const ensureSession = mutation({
     if (live) {
       // A live conversation is reused, but the persona / title picked on the
       // landing page should still take effect on it.
-      const persona = args.persona as Persona | undefined;
+      const persona = args.persona;
       const title = args.title?.trim();
       const patch: { persona?: Persona; title?: string } = {};
       if (persona && persona !== live.persona) patch.persona = persona;
       if (title && title !== live.title) patch.title = title;
-      if (Object.keys(patch).length > 0) await ctx.db.patch(live._id, patch);
-      return live._id as Id<"sessions">;
+      if (Object.keys(patch).length > 0) await ctx.db.patch("sessions", live._id, patch);
+      return live._id;
     }
     // Only opening a brand-new conversation counts against the limit.
     await rateLimit(ctx, "sessions", args.userId);
     return await insertSession(ctx, {
-      persona: (args.persona as Persona | undefined) ?? "friend",
+      persona: (args.persona) ?? "friend",
       title: args.title,
       userId: args.userId,
     });
@@ -109,7 +110,7 @@ export const endSession = mutation({
     const session = await assertCanAccessSession(ctx, args.sessionId);
     if (!session) throw new Error("找不到这场会话");
     if (session.status === "ended") return;
-    await ctx.db.patch(args.sessionId, {
+    await ctx.db.patch("sessions", args.sessionId, {
       status: "ended",
       endedAt: Date.now(),
     });
@@ -131,7 +132,7 @@ export const generateUploadUrl = mutation({
 
 export const getSessionInternal = internalQuery({
   args: { sessionId: v.id("sessions") },
-  handler: async (ctx, args) => await ctx.db.get(args.sessionId),
+  handler: async (ctx, args) => await ctx.db.get("sessions", args.sessionId),
 });
 
 /** Latest live session of a user, if any. */
@@ -155,7 +156,7 @@ export const setPersona = mutation({
     if (!session) throw new Error("找不到这场会话");
     if (session.status !== "live") throw new Error("这场已经结束了");
     if (session.persona === args.persona) return;
-    await ctx.db.patch(args.sessionId, { persona: args.persona });
+    await ctx.db.patch("sessions", args.sessionId, { persona: args.persona });
   },
 });
 
@@ -168,7 +169,7 @@ export const renameSession = mutation({
     const title = args.title.trim().slice(0, 40);
     if (!title) throw new Error("标题不能为空");
     if (title === session.title) return;
-    await ctx.db.patch(args.sessionId, { title });
+    await ctx.db.patch("sessions", args.sessionId, { title });
   },
 });
 
@@ -177,97 +178,29 @@ export const deleteSession = mutation({
   args: { sessionId: v.id("sessions") },
   handler: async (ctx, args) => {
     const session = await assertCanAccessSession(ctx, args.sessionId);
-    if (!session) return null;
-    const remarks = await ctx.db
-      .query("remarks")
-      .withIndex("by_session", (q) => q.eq("sessionId", args.sessionId))
-      .take(500);
-    for (const remark of remarks) await ctx.db.delete(remark._id);
-    const snapshots = await ctx.db
-      .query("snapshots")
-      .withIndex("by_session", (q) => q.eq("sessionId", args.sessionId))
-      .take(500);
-    for (const snapshot of snapshots) {
-      await ctx.storage.delete(snapshot.storageId);
-      await ctx.db.delete(snapshot._id);
-    }
-    await ctx.db.delete(args.sessionId);
-    return null;
+    if (!session?.userId) throw new Error("请先登录");
+    // Remove the pointer immediately so no late action starts a new reply.
+    // The durable cleanup job removes every remark and screenshot batch by batch.
+    await ctx.db.delete("sessions", args.sessionId);
+    const jobId = await enqueueAndSchedule(ctx, {
+      userId: session.userId,
+      kind: "session",
+      sessionId: args.sessionId,
+    });
+    return jobId;
   },
 });
 
-/**
- * Wipe everything this user has: sessions (and their remarks, screenshots and
- * files), memories (local + Supermemory) and topics.
- * The account row itself stays, so they can keep using the app.
- */
+/** Queue deletion of everything this user owns, in resumable bounded batches. */
 export const clearMyData = mutation({
   args: { userId: v.id("users") },
-  handler: async (ctx, args) => {
+  handler: async (ctx, args): Promise<{ jobId: Id<"cleanupJobs"> }> => {
     await assertCanAccessUser(ctx, args.userId);
-    let sessions = 0;
-    let remarks = 0;
-    let snapshots = 0;
-    let memories = 0;
-    let topics = 0;
-    const sessionRows = await ctx.db
-      .query("sessions")
-      .withIndex("by_user_startedAt", (q) => q.eq("userId", args.userId))
-      .order("desc")
-      .take(200);
-    for (const session of sessionRows) {
-      const sessionRemarks = await ctx.db
-        .query("remarks")
-        .withIndex("by_session", (q) => q.eq("sessionId", session._id))
-        .take(500);
-      for (const remark of sessionRemarks) {
-        await ctx.db.delete(remark._id);
-        remarks++;
-      }
-      const sessionSnapshots = await ctx.db
-        .query("snapshots")
-        .withIndex("by_session", (q) => q.eq("sessionId", session._id))
-        .take(500);
-      for (const snapshot of sessionSnapshots) {
-        try {
-          await ctx.storage.delete(snapshot.storageId);
-        } catch {
-          // already gone
-        }
-        await ctx.db.delete(snapshot._id);
-        snapshots++;
-      }
-      await ctx.db.delete(session._id);
-      sessions++;
-    }
-    const memoryRows = await ctx.db
-      .query("memories")
-      .withIndex("by_user", (q) => q.eq("userId", args.userId))
-      .order("desc")
-      .take(200);
-    for (const memory of memoryRows) {
-      await ctx.db.delete(memory._id);
-      memories++;
-      await ctx.scheduler.runAfter(0, internal.supermemory.forget, {
-        namespace: args.userId,
-        ...(memory.supermemoryId
-          ? { documentId: memory.supermemoryId }
-          : { query: memory.text }),
-      });
-    }
-    for (const status of ["pending", "used", "dismissed"] as const) {
-      const topicRows = await ctx.db
-        .query("topics")
-        .withIndex("by_user_status", (q) =>
-          q.eq("userId", args.userId).eq("status", status),
-        )
-        .take(200);
-      for (const topic of topicRows) {
-        await ctx.db.delete(topic._id);
-        topics++;
-      }
-    }
-    return { sessions, remarks, snapshots, memories, topics };
+    const jobId = await enqueueAndSchedule(ctx, {
+      userId: args.userId,
+      kind: "account",
+    });
+    return { jobId };
   },
 });
 

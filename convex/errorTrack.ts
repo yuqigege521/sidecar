@@ -17,10 +17,24 @@ export async function reportServerError(
   },
 ): Promise<void> {
   try {
+    let parsed: string | undefined;
+    try {
+      parsed = JSON.stringify(args.error);
+    } catch {
+      parsed = undefined;
+    }
     const message =
       args.error instanceof Error
         ? args.error.message
-        : String(args.error ?? "unknown error");
+        : typeof args.error === "object" &&
+            args.error !== null &&
+            "message" in args.error &&
+            typeof args.error.message === "string"
+          ? args.error.message
+          : typeof args.error === "string" || typeof args.error === "number" ||
+              typeof args.error === "boolean"
+            ? String(args.error)
+            : (parsed ?? "unknown error");
     await ctx.runMutation(internal.errors.recordServerError, {
       ...(args.userId ? { userId: args.userId } : {}),
       ...(args.sessionId ? { sessionId: args.sessionId } : {}),

@@ -1,18 +1,18 @@
 "use node";
 
 import { v } from "convex/values";
-import { internalAction } from "./_generated/server";
+import { internalAction, env } from "./_generated/server";
 
 const BASE = "https://api.supermemory.ai";
 
 function apiKey(): string | null {
-  return process.env.SUPERMEMORY_API_KEY?.trim() || null;
+  return env.SUPERMEMORY_API_KEY?.trim() || null;
 }
 
 async function call(path: string, body: unknown): Promise<unknown> {
   const key = apiKey();
   if (!key) throw new Error("SUPERMEMORY_NOT_CONFIGURED");
-  const response = await fetch(`${BASE}${path}`, {
+  const response = await fetchWithDeadline(`${BASE}${path}`, {
     method: "POST",
     headers: {
       authorization: `Bearer ${key}`,
@@ -32,6 +32,8 @@ async function call(path: string, body: unknown): Promise<unknown> {
  * Always-on context for a user: their Supermemory profile (static + dynamic
  * memories). Fails soft so the app still works without the key.
  */
+import { fetchWithDeadline } from "./network";
+
 export const profile = internalAction({
   args: { namespace: v.string() },
   handler: async (
@@ -130,7 +132,7 @@ export const forget = internalAction({
     };
     try {
       if (args.documentId) {
-        const response = await fetch(`${base}/document`, {
+        const response = await fetchWithDeadline(`${base}/document`, {
           method: "DELETE",
           headers,
           body: JSON.stringify({ ids: [args.documentId] }),
@@ -138,7 +140,7 @@ export const forget = internalAction({
         if (response.ok) return { ok: true };
       }
       if (args.query) {
-        const response = await fetch(`${base}/memories/semantic`, {
+        const response = await fetchWithDeadline(`${base}/memories/semantic`, {
           method: "DELETE",
           headers,
           body: JSON.stringify({ query: args.query, dryRun: false }),

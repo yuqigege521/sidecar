@@ -1,10 +1,13 @@
 "use node";
 
 import { v } from "convex/values";
-import { action } from "./_generated/server";
+import { action, env } from "./_generated/server";
 import { callerKey, rateLimit } from "./rates";
 import { assertCanAccessUserFromAction } from "./authz";
 import { trackUsage } from "./usageTrack";
+
+import { fetchWithDeadline } from "./network";
+
 
 const ASSEMBLYAI_BASE = "https://api.assemblyai.com/v2";
 
@@ -23,14 +26,14 @@ export const streamingToken = action({
     ctx,
     args,
   ): Promise<{ token: string; expiresInSeconds: number }> => {
-    const apiKey = process.env.ASSEMBLYAI_API_KEY;
+    const apiKey = env.ASSEMBLYAI_API_KEY;
     if (!apiKey) {
       throw new Error("ASSEMBLYAI_NOT_CONFIGURED");
     }
     if (args.userId) await assertCanAccessUserFromAction(ctx, args.userId);
     await rateLimit(ctx, "voiceToken", await callerKey(ctx));
     await rateLimit(ctx, "assemblyGlobal");
-    const response = await fetch("https://token.assemblyai.com/v1/token", {
+    const response = await fetchWithDeadline("https://token.assemblyai.com/v1/token", {
       method: "POST",
       headers: {
         authorization: apiKey,
@@ -65,7 +68,7 @@ export const listen = action({
     userId: v.optional(v.id("users")),
   },
   handler: async (ctx, args): Promise<{ text: string }> => {
-    const apiKey = process.env.ASSEMBLYAI_API_KEY;
+    const apiKey = env.ASSEMBLYAI_API_KEY;
     if (!apiKey) {
       throw new Error("ASSEMBLYAI_NOT_CONFIGURED");
     }
@@ -83,7 +86,7 @@ export const listen = action({
       // best-effort cleanup
     }
 
-    const uploadResponse = await fetch(`${ASSEMBLYAI_BASE}/upload`, {
+    const uploadResponse = await fetchWithDeadline(`${ASSEMBLYAI_BASE}/upload`, {
       method: "POST",
       headers: {
         authorization: apiKey,
@@ -100,7 +103,7 @@ export const listen = action({
       upload_url: string;
     };
 
-    const transcriptResponse = await fetch(`${ASSEMBLYAI_BASE}/transcript`, {
+    const transcriptResponse = await fetchWithDeadline(`${ASSEMBLYAI_BASE}/transcript`, {
       method: "POST",
       headers: {
         authorization: apiKey,
@@ -122,7 +125,7 @@ export const listen = action({
     const deadline = Date.now() + 120_000;
     while (Date.now() < deadline) {
       await sleep(1000);
-      const poll = await fetch(`${ASSEMBLYAI_BASE}/transcript/${created.id}`, {
+      const poll = await fetchWithDeadline(`${ASSEMBLYAI_BASE}/transcript/${created.id}`, {
         headers: { authorization: apiKey },
       });
       if (!poll.ok) {

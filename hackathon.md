@@ -163,3 +163,30 @@ Auth callback URL cleanup: after WorkOS sign-in the app used to remain at `/call
 ### 2026-12-24
 Screen-source and screenshot-lightbox fixes (real user reports): (1) browser capture had no explicit monitor option or visible actual `displaySurface`. Added `src/lib/screenShare.ts`: monitor picker requests `displaySurface: "monitor"`, self-browser/current-tab and dynamic tab switching are excluded without setting contradictory `monitorTypeSurfaces`; a separate “选择窗口” keeps other app selection available. The preview now displays the actual source and native resolution, and explains that full-screen capture includes visible Sidecar/web windows but cannot see through occlusion. Unsupported options retry with a regular picker only for TypeError/OverconstrainedError/NotSupportedError, never after permission denial. (2) the old image lightbox was a `position:fixed` div nested in an animated card, so a newly arriving card / stacking context could overlap it. Replaced with native `<dialog>` + `showModal()` top-layer rendering, `closedby=any`, Escape, native focus return, safe close form, CSS-contained backdrop scrolling; fallback portals to `document.body` with a one-control focus guard and outside pointer checks. Tests: 6 capture-source/options tests, 3 component tests incl. portal fallback and arriving-image stability, plus `npm run e2e:lightbox` — real canvas capture, actual source + resolution, and two deterministic backend snapshots while one image is open. Validation: 230 unit/component tests passed, changed-file typecheck/lint passed, and `npm run e2e:lightbox` passed every screen-source and lightbox step with no browser errors. It also caught/resealed the React event-metadata lifecycle (snapshot width/height captured before scheduling state) and avoided closing the dialog during StrictMode effect cleanup. The screenshot `open`/`visible` assertions were gated on the actual native modal being open; the live check then confirmed one centered image with its original source, another incoming frame without replacement or overlap, and clean Escape dismissal. Screenshot inspected at docs/screenshots/lightbox.png (full-screen dark backdrop, one readable image and its focus ring).
 Frontend `index-Bc_aYBJk.js` published. Follow-up commit pins an existing usage test to a fixed midday timestamp: it incorrectly assumed two hours ago must be today, which made CI fail when it ran shortly after midnight; no production logic was affected.
+
+
+## Review follow-up implementation and verification
+
+Implemented the agreed correctness, reliability and companion-experience work:
+
+- Trial privacy copy explicitly mentions cloud storage and third-party AI processing; it is not presented as an authenticated private account.
+- Account/session cleanup is resumable across bounded batches. Supermemory forget requests are scheduled for removed memories; the login identity remains. The shared voice+text TTS cache is intentionally not account-specific.
+- Shared conversation/screen context, active presence, indexed proactive eligibility and atomic slot reservation prevent duplicated proactive work beyond the old first-100 selection. Explicit manual topic requests do not remove quiet-hour rules from unattended cron paths.
+- Every conversation has an owner-scoped `/s/:id` URL; refresh and browser history restore it.
+- Microphone reconnects are bounded (1/2/4s, max three attempts). Genuine unmount and stop cancel old work, and development StrictMode does not invalidate the initial connection. Stop also clears stale retry captions and pending turns.
+- External HTTP calls use timeout/abort adapters, without blindly retrying billable model calls.
+- Electron can enumerate/select a display and saves its id on the snapshot, used to place the pointer overlay on the right physical display.
+- Recent screen labels produce bounded chronological context (latest 12 frames, last 15 minutes, at most four phases), not a claimed continuous video feed or extra per-frame model calls.
+- Full lint is a CI gate, with DOM-aware TypeScript linting and current explicit Convex database/environment APIs.
+
+### Verified
+
+- **254 tests** in 28 Vitest files; **zero lint errors and zero warnings**.
+- The complete browser suite passes: language switching, trial privacy wording, merged turns, filler suppression, first STT connection, unexpected disconnect and reconnect, stop-cancels-reconnect, stale-caption clearing, `/s/:id` restore on refresh/back/forward, source/resolution labels and conversation deletion. No browser console errors.
+- Live checks for greeting, streamed chat/usage, error logs, screenshots, remembered game, Chinese substring search and cleanup passed.
+- The rebuilt executable `release/Sidecar 0.0.0.exe` (122,776,665 bytes) reports `SIDECAR_CAPTURE_OK bytes=133611`. It is unsigned because no signing certificate is configured.
+- Deployed frontend asset: `index-B5EITird.js`; backend functions and schema are deployed to the same existing Convex deployment.
+
+### Limits of the evidence
+
+The browser suite uses controlled streams and a fake STT WebSocket with the real token path, not a physical microphone or the real OS picker. Multi-monitor geometry is unit-tested and Electron capture is tested on this machine; switching among several physical displays remains hardware acceptance work. Recent-screen chronology is not frame-perfect game-state understanding, and third-party Supermemory deletion remains best-effort rather than a claim about every copy outside this application's control.

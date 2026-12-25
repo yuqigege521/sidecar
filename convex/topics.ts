@@ -31,7 +31,7 @@ export const createTopic = internalMutation({
 
 export const getTopicInternal = internalQuery({
   args: { topicId: v.id("topics") },
-  handler: async (ctx, args) => await ctx.db.get(args.topicId),
+  handler: async (ctx, args) => await ctx.db.get("topics", args.topicId),
 });
 
 export const setTopicStatus = internalMutation({
@@ -44,7 +44,7 @@ export const setTopicStatus = internalMutation({
     ),
   },
   handler: async (ctx, args) => {
-    await ctx.db.patch(args.topicId, { status: args.status });
+    await ctx.db.patch("topics", args.topicId, { status: args.status });
   },
 });
 

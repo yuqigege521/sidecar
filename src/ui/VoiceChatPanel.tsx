@@ -1,22 +1,18 @@
 // Realtime voice chat: microphone → 16 kHz PCM → AssemblyAI streaming
 // WebSocket → transcript → ask; speaking interrupts the agent.
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useAction } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import { type Id } from "../../convex/_generated/dataModel";
 import { downsampleToInt16 } from "../lib/audio";
 import { t } from "../lib/i18n";
 import { TurnAggregator } from "../lib/utterance";
+import { nextReconnectAttempt } from "../lib/reconnect";
 import { stopSpeaking, isSelfEcho } from "../lib/speech";
 import { PERSONA_PAL, type PersonaId } from "./personas";
-import {
-  errorMessage,
-  ensureNotifyPermission,
-  Orb,
-  MicIcon,
-  Equalizer,
-} from "./common";
+import { Orb, MicIcon, Equalizer } from "./common";
+import { errorMessage, ensureNotifyPermission } from "./commonUtils";
 
 type VoiceStatus = "idle" | "connecting" | "listening";
 
@@ -52,27 +48,52 @@ export function VoiceChatPanel({
   const [heardCount, setHeardCount] = useState(0);
   const [waitingForMore, setWaitingForMore] = useState(false);
   const stopRef = useRef<(() => void) | null>(null);
+  const generationRef = useRef(0);
+  const mountGenerationRef = useRef(0);
+  const retryTimerRef = useRef<number | null>(null);
 
-  useEffect(() => {
-    return () => {
-      stopRef.current?.();
-    };
+  const invalidateVoice = useCallback(() => {
+    generationRef.current++;
+    if (retryTimerRef.current !== null) window.clearTimeout(retryTimerRef.current);
+    stopRef.current?.();
   }, []);
+  useEffect(() => {
+    const mount = mountGenerationRef.current + 1;
+    mountGenerationRef.current = mount;
+    return () => {
+      // StrictMode's development cleanup is immediately followed by another
+      // setup, not a real unmount. A new mount cancels this cleanup. A real
+      // unmount (no following setup) still cancels the pending start/retry.
+      window.setTimeout(() => {
+        if (mountGenerationRef.current === mount) invalidateVoice();
+      }, 0);
+    };
+  }, [invalidateVoice]);
 
-  const start = async () => {
-    if (status !== "idle") return;
+  const start = async (attempt = 0) => {
+    if (attempt === 0) {
+      if (status !== "idle") return;
+      generationRef.current++;
+    }
+    const generation = generationRef.current;
+    if (!live || generationRef.current !== generation) return;
+    if (retryTimerRef.current !== null) window.clearTimeout(retryTimerRef.current);
+    retryTimerRef.current = null;
     ensureNotifyPermission();
     if (!navigator.mediaDevices?.getUserMedia) {
       onToast(t("这个浏览器拿不到麦克风，换 Chrome / Edge 试试"));
       return;
     }
     setStatus("connecting");
-    setCaption("");
-    setHeardCount(0);
+    if (attempt === 0) {
+      setCaption("");
+      setHeardCount(0);
+    }
     try {
       const { token } = await fetchStreamingToken({
         ...(userId ? { userId } : {}),
       });
+      if (generation !== generationRef.current) return;
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
           channelCount: 1,
@@ -81,6 +102,10 @@ export function VoiceChatPanel({
           autoGainControl: true,
         },
       });
+      if (generation !== generationRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
       const audioCtx = new AudioContext();
       const source = audioCtx.createMediaStreamSource(stream);
       const processor = audioCtx.createScriptProcessor(2048, 1, 1);
@@ -199,6 +224,7 @@ export function VoiceChatPanel({
           };
           if (msg.type === "Begin") {
             setStatus("listening");
+            if (attempt > 0) setCaption(t("已重新连上，继续听…"));
           } else if (msg.type === "Turn") {
             const transcript = msg.transcript?.trim() ?? "";
             if (!transcript) return;
@@ -228,7 +254,21 @@ export function VoiceChatPanel({
       };
       ws.onclose = () => {
         teardown();
-        setStatus("idle");
+        // The generation is still active only if this was a network drop,
+        // not a manual stop, a session end or an unmounted component.
+        if (generation !== generationRef.current) return;
+        const next = nextReconnectAttempt(attempt);
+        if (next) {
+          setStatus("connecting");
+          setCaption(t("连接中断，{0} 秒后重连…", Math.round(next.delayMs / 1000)));
+          retryTimerRef.current = window.setTimeout(() => {
+            retryTimerRef.current = null;
+            void start(next.attempt);
+          }, next.delayMs);
+        } else {
+          setStatus("idle");
+          onToast(t("连接暂时没成功，可以点击重新开始再试一次"));
+        }
       };
     } catch (error) {
       const message = errorMessage(error);
@@ -242,10 +282,28 @@ export function VoiceChatPanel({
   };
 
   const stop = () => {
+    generationRef.current++;
+    if (retryTimerRef.current !== null) {
+      window.clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
     stopRef.current?.();
     setStatus("idle");
+    setCaption("");
+    setWaitingForMore(false);
+    setHeardCount(0);
     stopSpeaking();
   };
+
+  const previousSessionId = useRef(sessionId);
+  useEffect(() => {
+    if (previousSessionId.current === sessionId) return;
+    previousSessionId.current = sessionId;
+    // Same component instance, new conversation: stop the old microphone and
+    // invalidate any queued reconnection callback before it can send a remark.
+    const timer = window.setTimeout(stop, 0);
+    return () => window.clearTimeout(timer);
+  }, [sessionId]);
 
   // Ending the conversation stops the microphone stream too.
   useEffect(() => {

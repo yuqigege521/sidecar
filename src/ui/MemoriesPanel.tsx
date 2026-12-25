@@ -76,8 +76,9 @@ export function MemoriesPanel({
         <div className="mt-4 flex flex-col gap-2">
           <form
             className="flex items-center gap-1.5"
-            onSubmit={async (event) => {
+            onSubmit={(event) => {
               event.preventDefault();
+              void (async () => {
               if (addingMemory) return;
               const text = newMemory.trim();
               if (!text) return;
@@ -88,6 +89,7 @@ export function MemoriesPanel({
               } finally {
                 setAddingMemory(false);
               }
+              })();
             }}
           >
             <input

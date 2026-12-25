@@ -21,7 +21,7 @@ export const purgeOldSnapshots = internalMutation({
       } catch {
         // already gone
       }
-      await ctx.db.delete(snapshot._id);
+      await ctx.db.delete("snapshots", snapshot._id);
     }
     return old.length;
   },
@@ -41,7 +41,7 @@ export const purgeOldUsage = internalMutation({
       .withIndex("by_at", (q) => q.lt("at", cutoff))
       .take(200);
     for (const event of old) {
-      await ctx.db.delete(event._id);
+      await ctx.db.delete("usageEvents", event._id);
     }
     return old.length;
   },
@@ -61,7 +61,7 @@ export const purgeOldErrors = internalMutation({
       .withIndex("by_at", (q) => q.lt("at", cutoff))
       .take(200);
     for (const event of old) {
-      await ctx.db.delete(event._id);
+      await ctx.db.delete("errorEvents", event._id);
     }
     return old.length;
   },
