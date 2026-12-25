@@ -181,11 +181,14 @@ Implemented the agreed correctness, reliability and companion-experience work:
 
 ### Verified
 
-- **254 tests** in 28 Vitest files; **zero lint errors and zero warnings**.
+- **255 tests** in 28 Vitest files; **zero lint errors and zero warnings**.
 - The complete browser suite passes: language switching, trial privacy wording, merged turns, filler suppression, first STT connection, unexpected disconnect and reconnect, stop-cancels-reconnect, stale-caption clearing, `/s/:id` restore on refresh/back/forward, source/resolution labels and conversation deletion. No browser console errors.
 - Live checks for greeting, streamed chat/usage, error logs, screenshots, remembered game, Chinese substring search and cleanup passed.
 - The rebuilt executable `release/Sidecar 0.0.0.exe` (122,776,665 bytes) reports `SIDECAR_CAPTURE_OK bytes=133611`. It is unsigned because no signing certificate is configured.
 - Deployed frontend asset: `index-B5EITird.js`; backend functions and schema are deployed to the same existing Convex deployment.
+
+### CI follow-up
+The proactive scheduling fixtures now turn off quiet hours for the claim/eligibility cases, while a separate UTC-window test verifies that an unattended cron cannot speak during quiet hours. These checks passed under both UTC and UTC+8; the previous timezone-dependent CI failure is fixed without weakening the production quiet-hours rule.
 
 ### Limits of the evidence
 

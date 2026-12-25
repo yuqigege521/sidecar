@@ -35,6 +35,7 @@ describe("proactive eligibility and claiming", () => {
           deviceId: `dev-due-${i}`,
           nickname: `User ${i}`,
           proactiveEnabled: true,
+          quietHoursEnabled: false,
           nextProactiveAt: i >= 100 ? now - 1000 : now + 3_600_000,
           createdAt: now - 3_600_000,
           lastSeenAt: now,
@@ -56,6 +57,9 @@ describe("proactive eligibility and claiming", () => {
       deviceId: "dev-engagement",
       nickname: "测试",
     });
+    await t.run(async (ctx) => ctx.db.patch("users", userId, {
+      quietHoursEnabled: false,
+    }));
     const before = await t.run(async (ctx) => ctx.db.get("users", userId));
     expect(before?.nextProactiveAt).toBeUndefined();
     await t.mutation(api.engagement.heartbeat, { userId });
@@ -65,6 +69,7 @@ describe("proactive eligibility and claiming", () => {
         deviceId: "dev-stale",
         nickname: "离线",
         proactiveEnabled: true,
+        quietHoursEnabled: false,
         nextProactiveAt: Date.now() - 1000,
         createdAt: Date.now() - 60_000,
         lastSeenAt: Date.now() - 10 * 60_000,
@@ -74,6 +79,30 @@ describe("proactive eligibility and claiming", () => {
     await t.mutation(api.engagement.heartbeat, { userId: stale });
     expect(await t.mutation(internal.engagement.claimProactive, { userId: stale })).toBe(true);
     expect(await t.mutation(internal.engagement.claimProactive, { userId: stale, force: true })).toBe(false);
+  });
+
+  it("keeps an unattended cron silent in an explicit UTC quiet window", async () => {
+    const t = fixture();
+    const now = Date.now();
+    const hour = Math.floor(now / 3_600_000) % 24;
+    const userId = await t.run(async (ctx) => ctx.db.insert("users", {
+      deviceId: "user-quiet-window",
+      nickname: "安静时段",
+      proactiveEnabled: true,
+      quietHoursEnabled: true,
+      quietStartHour: (hour + 23) % 24,
+      quietEndHour: (hour + 1) % 24,
+      tzOffsetMinutes: 0,
+      lastSeenAt: now,
+      nextProactiveAt: now - 1000,
+      createdAt: now - 100_000,
+    }));
+    expect(await t.mutation(internal.engagement.claimProactive, { userId })).toBe(false);
+    const quietUser = await t.run(async (ctx) => ctx.db.get("users", userId));
+    expect(quietUser?.lastProactiveAt).toBeUndefined();
+    expect(quietUser?.nextProactiveAt).toBeGreaterThan(now);
+    // This is an explicit user request, not an unattended cron.
+    expect(await t.mutation(internal.engagement.claimProactive, { userId, force: true })).toBe(true);
   });
 
   it("allows an explicit manual request outside proactive hours, but shares its hold", async () => {
