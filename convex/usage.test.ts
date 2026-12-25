@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 import { convexTest } from "convex-test";
 import rateLimiterTest from "@convex-dev/rate-limiter/test";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import schema from "./schema";
 
@@ -95,21 +95,29 @@ describe("usage record + summary", () => {
   });
 
   it("does not count looks from more than an hour ago against the budget", async () => {
-    const t = makeT();
-    const userId = await t.mutation(api.users.login, {
-      deviceId: "dev-usage2",
-      nickname: "阿泽",
-    });
-    const now = Date.now();
-    await t.run(async (ctx) => {
-      await ctx.db.insert("usageEvents", { userId, kind: "look", at: now - 2 * 3_600_000 });
-      await ctx.db.insert("usageEvents", { userId, kind: "look", at: now - 10 * 60_000 });
-    });
-    const summary = await t.query(api.usage.summary, { userId });
-    expect(summary.looksLastHour).toBe(1);
-    // The cost side of the budget only counts the look inside the hour too.
-    expect(summary.lookSpend.looks).toBe(1);
-    expect(summary.today.events).toBe(2);
+    // The recent two-hour event is also "today" in every environment. The
+    // original wall-clock assertion failed when CI ran just after midnight.
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.UTC(2026, 11, 25, 12));
+    try {
+      const t = makeT();
+      const userId = await t.mutation(api.users.login, {
+        deviceId: "dev-usage2",
+        nickname: "阿泽",
+      });
+      const now = Date.now();
+      await t.run(async (ctx) => {
+        await ctx.db.insert("usageEvents", { userId, kind: "look", at: now - 2 * 3_600_000 });
+        await ctx.db.insert("usageEvents", { userId, kind: "look", at: now - 10 * 60_000 });
+      });
+      const summary = await t.query(api.usage.summary, { userId });
+      expect(summary.looksLastHour).toBe(1);
+      // The cost side of the budget only counts the look inside the hour too.
+      expect(summary.lookSpend.looks).toBe(1);
+      expect(summary.today.events).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
