@@ -2,6 +2,10 @@
 
 一个用**语音**陪你聊天的 AI 搭子：看得见你分享的屏幕，记得你说过的事，还会主动回来找你搭话。
 
+> This documents the current product; earlier descriptions remain below as implementation history.
+>
+> [安静与双帧按需看图的行为和隐私边界](docs/quiet-and-frames.md)
+
 Built for **Build Break** (https://buildbreak.sh) with **Convex**, **AssemblyAI**, **Firecrawl** and **Supermemory**.
 
 ## Live app

@@ -16,6 +16,9 @@ import { Orb, SparkleIcon } from "./common";
 import { Elapsed } from "./Elapsed";
 import { errorMessage } from "./commonUtils";
 import { ScreenPanel } from "./ScreenPanel";
+import { readSharedFramePair } from "../lib/frameBuffer";
+import { wantsVisualContext } from "../lib/imageNeeds";
+import { uploadFramePair, type UploadedFramePair } from "./frameUpload";
 import { TalkPanel } from "./TalkPanel";
 import { Feed } from "./Feed";
 import { MemoriesPanel } from "./MemoriesPanel";
@@ -33,16 +36,41 @@ export function SessionView({
   autoVoice?: boolean;
 }) {
   const session = useQuery(api.sidecar.getSession, { sessionId });
+  const attention = useQuery(
+    api.users.getAttention,
+    session?.userId ? { userId: session.userId } : "skip",
+  );
   const endSession = useMutation(api.sidecar.endSession);
   const setPersona = useMutation(api.sidecar.setPersona);
   const renameSession = useMutation(api.sidecar.renameSession);
   const suggestNow = useAction(api.proactive.suggestNow);
+  const ask = useAction(api.sidecar.ask);
+  const generateUploadUrl = useMutation(api.sidecar.generateUploadUrl);
+  const discardUploads = useMutation(api.sidecar.discardUploads);
+  const discard = async (ids: Id<"_storage">[]): Promise<void> => { await discardUploads({ sessionId, storageIds: ids }); };
   const [switchingPersona, setSwitchingPersona] = useState(false);
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState("");
   const [savingTitle, setSavingTitle] = useState(false);
   const [ending, setEnding] = useState(false);
   const [suggesting, setSuggesting] = useState(false);
+
+  const sendUserText = async (text: string, spoken = false) => {
+    let framePair: UploadedFramePair | undefined;
+    if (wantsVisualContext(text)) {
+      try {
+        const pair = await readSharedFramePair(sessionId);
+        if (pair?.current) {
+          framePair = await uploadFramePair(pair, generateUploadUrl, discard);
+        }
+      } catch {
+        // The user's question is still useful if a frame is unavailable.
+        framePair = undefined;
+        onToast(t("没有读到当前画面，这次先按文字回答"));
+      }
+    }
+    await ask({ sessionId, text, spoken, ...(framePair ? { framePair } : {}) });
+  };
 
   if (session === undefined) {
     return (
@@ -243,14 +271,20 @@ export function SessionView({
         onToast={onToast}
         autoStart={autoVoice}
         userId={session.userId}
+        onSendText={sendUserText}
       />
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1.08fr)_minmax(0,0.92fr)]">
         <div className="flex min-w-0 flex-col gap-5">
-          <Feed session={session} onToast={onToast} />
-          <TalkPanel sessionId={sessionId} live={live} onToast={onToast} userId={session.userId} />
+          <Feed session={session} onToast={onToast} autoEnabled={attention?.enabled === true} />
+          <TalkPanel sessionId={sessionId} live={live} onToast={onToast} userId={session.userId} onSendText={sendUserText} />
         </div>
         <div className="flex min-w-0 flex-col gap-5">
-          <ScreenPanel sessionId={sessionId} live={live} onToast={onToast} />
+          <ScreenPanel
+            sessionId={sessionId}
+            live={live}
+            autoEnabled={attention?.enabled === true}
+            onToast={onToast}
+          />
           {session.userId ? (
             <MemoriesPanel userId={session.userId} onCleared={onBack} />
           ) : null}

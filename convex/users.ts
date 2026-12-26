@@ -8,6 +8,20 @@ import {
 import { assertCanAccessUser } from "./authz";
 import { rateLimit } from "./rates";
 
+/** Commit a direct user turn after its request-scoped frames are durable. */
+export const markUserMessage = internalMutation({
+  args: { sessionId: v.id("sessions"), text: v.string() },
+  handler: async (ctx, args) => {
+    await ctx.db.insert("remarks", {
+      sessionId: args.sessionId,
+      role: "user",
+      kind: "user",
+      text: args.text,
+      createdAt: Date.now(),
+    });
+  },
+});
+
 /** Clamp a browser timezone offset (minutes) to a sane range. */
 function normalizeTz(value: number | undefined): number | undefined {
   if (typeof value !== "number" || !Number.isFinite(value)) return undefined;
@@ -200,6 +214,38 @@ export const setProactive = mutation({
         ? { nextProactiveAt: Date.now() + cadence * 60_000 }
         : { nextProactiveAt: undefined }),
     });
+  },
+});
+
+/** Persist the user-wide quiet preference, and fence off older queued work. */
+export const setAttention = mutation({
+  args: {
+    userId: v.id("users"),
+    mode: v.union(v.literal("normal"), v.literal("respond_only")),
+  },
+  handler: async (ctx, args) => {
+    const current = await assertCanAccessUser(ctx, args.userId);
+    const before = current?.attentionMode ?? "normal";
+    if (before === args.mode) return;
+    const cadence = current?.proactiveCadenceMinutes ?? 45;
+    await ctx.db.patch("users", args.userId, {
+      attentionMode: args.mode,
+      attentionVersion: (current?.attentionVersion ?? 0) + 1,
+      nextProactiveAt: args.mode === "normal" ? Date.now() + cadence * 60_000 : undefined,
+    });
+  },
+});
+
+/** Only this owner sees whether autonomous speech/UI notifications are allowed. */
+export const getAttention = query({
+  args: { userId: v.id("users") },
+  handler: async (ctx, args) => {
+    const user = await assertCanAccessUser(ctx, args.userId);
+    return {
+      enabled: user.proactiveEnabled !== false && user.attentionMode !== "respond_only",
+      mode: user.attentionMode ?? "normal",
+      version: user.attentionVersion ?? 0,
+    };
   },
 });
 

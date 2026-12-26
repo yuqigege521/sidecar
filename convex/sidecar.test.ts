@@ -701,6 +701,7 @@ describe("streaming reply patches", () => {
       tags: [],
       streaming: true,
     });
+    if (remarkId === null) throw new Error("Expected a direct remark to be inserted");
     let list = await t.query(api.sidecar.listRemarks, { sessionId });
     expect(list[0].streaming).toBe(true);
     expect(list[0].text).toBe("紧张正常。");
@@ -742,6 +743,7 @@ describe("streaming reply patches", () => {
       tags: [],
       streaming: true,
     });
+    if (remarkId === null) throw new Error("Expected a direct remark to be inserted");
     await t.mutation(internal.sidecar.deleteAgentRemark, { remarkId });
     expect(await t.query(api.sidecar.listRemarks, { sessionId })).toEqual([]);
     await expect(

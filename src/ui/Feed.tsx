@@ -16,16 +16,19 @@ import {
 } from "../lib/speech";
 import { PERSONA_PAL, PERSONA_RING } from "./personas";
 import { Orb, PersonaIcon } from "./common";
-import { errorMessage, notifyBackground } from "./commonUtils";
+import { errorMessage, notifyBackground, clearUnread } from "./commonUtils";
+import { allowsAgentInterruption } from "../lib/interruptions";
 import { VoicePicker } from "./VoicePicker";
 import { RemarkCard } from "./Remark";
 
 export function Feed({
   session,
   onToast,
+  autoEnabled,
 }: {
   session: Doc<"sessions">;
   onToast: (message: string) => void;
+  autoEnabled: boolean;
 }) {
   const live = session.status === "live";
   const rawTtsSpeak = useAction(api.tts.speak);
@@ -66,6 +69,14 @@ export function Feed({
   const spokenCharsRef = useRef<Map<string, number>>(new Map());
   const announcedRef = useRef<Set<string>>(new Set());
 
+  // A new preference must stop audio already committed by an older mode.
+  useEffect(() => {
+    if (!autoEnabled) {
+      stopSpeaking();
+      clearUnread();
+    }
+  }, [autoEnabled]);
+
   useEffect(() => {
     if (!remarks) return;
     const state = spokenRef.current;
@@ -93,6 +104,7 @@ export function Feed({
     if (!live || muted) return;
     for (const remark of remarks) {
       if (remark.role !== "agent" || remark.text.startsWith("⚠️")) continue;
+      if (!allowsAgentInterruption(remark.kind, autoEnabled)) continue;
       const streaming = (remark as { streaming?: boolean }).streaming === true;
       // While a reply is still streaming, only complete sentences are safe to
       // read out; the rest arrives with later patches of the same remark.
@@ -124,7 +136,7 @@ export function Feed({
         notifyBackground(remark.text);
       }
     }
-  }, [remarks, snapshotMeta, ttsSpeak, session._id, session.persona, live, muted]);
+  }, [remarks, snapshotMeta, ttsSpeak, session._id, session.persona, live, muted, autoEnabled]);
 
   useEffect(() => {
     if (!term.trim() || !searchResults) return;

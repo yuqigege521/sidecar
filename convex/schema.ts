@@ -14,6 +14,7 @@ export const remarkKindValidator = v.union(
   v.literal("reply"),
   v.literal("proactive"),
   v.literal("summary"),
+  v.literal("control"),
   v.literal("user"),
 );
 
@@ -43,6 +44,12 @@ export default defineSchema({
     createdAt: v.number(),
     nextProactiveAt: v.optional(v.number()),
     lastSeenAt: v.number(),
+    // A persisted, owner-controlled opt-out shared by every automatic output.
+    // Undefined keeps legacy normal behavior; screenshots never change this setting.
+    attentionMode: v.optional(v.union(v.literal("normal"), v.literal("respond_only"))),
+    // Prevent work queued before the most recent quieting/resume from leaking out.
+    attentionVersion: v.optional(v.number()),
+    proactiveClaimConsumedAt: v.optional(v.number()),
   })
     .index("by_device", ["deviceId"])
     .index("by_workos", ["workosId"])
@@ -67,6 +74,8 @@ export default defineSchema({
     storageId: v.id("_storage"),
     takenAt: v.number(),
     note: v.optional(v.string()),
+    // Optional adjacent snapshot explicitly chosen from the same rolling buffer.
+    previousSnapshotId: v.optional(v.id("snapshots")),
     // For desktop captures: which physical monitor owns the normalized frame?
     displayId: v.optional(v.string()),
     // What the model said the user was doing on screen (“在玩《英雄联盟》”).

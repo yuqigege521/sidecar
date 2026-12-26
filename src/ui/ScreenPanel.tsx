@@ -1,8 +1,7 @@
-// Screen sharing / capture panel: share a screen, cadence capture with
-// change-triggered and stuck-recheck frames, pause, budget notice, desktop
-// bridge capture.
+// Screen sharing / capture panel: permission-gated source sharing,
+// a bounded local frame cache, and explicit or admitted on-demand uploads.
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useAction, useMutation } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import { type Id } from "../../convex/_generated/dataModel";
@@ -12,8 +11,15 @@ import {
   frameSignature,
   isNearDuplicate,
   peekVideoSignature,
-  stuckRecheckDue,
 } from "../lib/frames";
+import {
+  frameContentKey,
+  frameCacheFor,
+  readFreshFramePair,
+  registerFrameSource,
+  unregisterFrameSource,
+  type FrameSample,
+} from "../lib/frameBuffer";
 import { dataUrlToBlob, getDesktopBridge, type DesktopBridge, type DesktopDisplay } from "../lib/desktop";
 import {
   isCaptureOptionsUnsupported,
@@ -22,22 +28,28 @@ import {
   type CaptureTrackInfo,
 } from "../lib/screenShare";
 import { CADENCES } from "./personas";
-import { errorMessage, uploadBlob } from "./commonUtils";
+import { errorMessage } from "./commonUtils";
+import { uploadFramePair } from "./frameUpload";
 
 export function ScreenPanel({
   sessionId,
-  live,
+  autoEnabled, live,
   onToast,
 }: {
   sessionId: Id<"sessions">;
+  autoEnabled: boolean;
   live: boolean;
   onToast: (message: string) => void;
 }) {
   const generateUploadUrl = useMutation(api.sidecar.generateUploadUrl);
   const look = useAction(api.sidecar.look);
+  const prepareLook = useAction(api.sidecar.prepareLook);
+  const discardUploads = useMutation(api.sidecar.discardUploads);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const busyRef = useRef(false);
+  const samplingRef = useRef(false);
+  const frameCache = useRef(frameCacheFor(sessionId));
   const [sharing, setSharing] = useState(false);
   const [sourceInfo, setSourceInfo] = useState<CaptureTrackInfo>({
     surface: "unknown",
@@ -49,14 +61,18 @@ export function ScreenPanel({
   // Privacy switch: stop every capture (button, cadence, desktop hotkey).
   const [watchingPaused, setWatchingPaused] = useState(false);
   const pausedRef = useRef(false);
+  const autoEnabledRef = useRef(autoEnabled);
+  useEffect(() => {
+    autoEnabledRef.current = autoEnabled;
+  }, [autoEnabled]);
   useEffect(() => {
     pausedRef.current = watchingPaused;
+    if (watchingPaused) frameCache.current.clear();
   }, [watchingPaused]);
   // Signature of the last frame that was sent: auto-cadence captures skip the
   // upload when the screen looks the same (nothing changed → nothing to see).
   const lastSigRef = useRef<string | null>(null);
   // When the current unchanged screen was first noticed (for the stuck re-check).
-  const sameSinceRef = useRef<number | null>(null);
   const [skippedSame, setSkippedSame] = useState(false);
   // When the last frame was uploaded (change-triggered capture compares to it).
   const lastSentAtRef = useRef(0);
@@ -106,114 +122,123 @@ export function ScreenPanel({
     unknown: t("由你选择的范围"),
   }[sourceInfo.surface];
 
-  /**
-   * Upload a screenshot blob and ask the agent to look at it. `auto` marks
-   * cadence captures: those skip the upload when the frame looks the same as
-   * the last one that was sent (the button and the desktop hotkey always send).
-   */
-  /**
-   * Upload a screenshot blob and ask the agent to look at it. `auto` marks
-   * cadence captures: those skip the upload when the frame looks the same as
-   * the last one that was sent (the button and the desktop hotkey always
-   * send). `note` carries "changed" for change-triggered captures.
-   */
-  const sendScreenshot = async (
-    getBlob: () => Promise<Blob>,
-    auto = false,
-    noteArg?: string,
-    displayId?: string,
-  ) => {
+  const getSourceId = useCallback(() => desktop ? `desktop:${displayId ?? "primary"}`
+    : `browser:${streamRef.current?.id ?? "inactive"}`, [desktop, displayId]);
+  const readSource = async (): Promise<FrameSample> => {
+    const sourceId = getSourceId();
+    let blob: Blob;
+    if (desktop) {
+      const dataUrl = await desktop.capture(displayId ?? undefined);
+      if (!dataUrl) throw new Error(t("没有拿到屏幕画面"));
+      blob = await dataUrlToBlob(dataUrl);
+    } else {
+      const video = videoRef.current;
+      if (!video || video.videoWidth === 0) throw new Error(t("先选择要分享的屏幕 / 标签页"));
+      const canvas = document.createElement("canvas");
+      const scale = Math.min(1, 1024 / video.videoWidth);
+      canvas.width = Math.round(video.videoWidth * scale);
+      canvas.height = Math.round(video.videoHeight * scale);
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error("canvas unavailable");
+      context.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const result = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.72));
+      if (!result) throw new Error(t("抓帧失败"));
+      blob = result;
+    }
+    return { blob, capturedAt: Date.now(), sourceId, signature: await frameSignature(blob), exactKey: await frameContentKey(blob) };
+  };
+  const readSourceRef = useRef(readSource);
+  const onToastRef = useRef(onToast);
+  const sendScreenshotRef = useRef<((auto: boolean, note?: string, sample?: FrameSample) => Promise<void>) | null>(null);
+  useEffect(() => { onToastRef.current = onToast; });
+  useEffect(() => { readSourceRef.current = readSource; });
+  useEffect(() => {
+    frameCache.current = frameCacheFor(sessionId);
+    if (!live || watchingPaused) {
+      unregisterFrameSource(sessionId);
+      return;
+    }
+    registerFrameSource(sessionId, () => readSourceRef.current(), getSourceId());
+    return () => unregisterFrameSource(sessionId);
+  }, [desktop, getSourceId, sessionId, watchingPaused, live]);
+
+  const sendScreenshot = async (auto = false, note?: string, forcedSample?: FrameSample) => {
     if (busyRef.current || !live || pausedRef.current) return;
-    // Budget brake: don't even grab/upload while the hour's looks are spent.
-    if (auto && Date.now() < budgetUntilRef.current) return;
+    if (auto && (!autoEnabledRef.current || Date.now() < budgetUntilRef.current)) return;
+    const cached = frameCache.current.pair().current;
+    if (auto && cached?.signature && lastSigRef.current
+      && isNearDuplicate(cached.signature, lastSigRef.current)) {
+      setSkippedSame(true);
+      return;
+    }
     busyRef.current = true;
     setCapturing(true);
+    let committed = false;
+    let storageId: Id<"_storage"> | null = null;
     try {
-      const blob = await getBlob();
-      const sig = await frameSignature(blob);
-      let note: string | undefined = noteArg;
-      if (
-        auto &&
-        sig &&
-        lastSigRef.current &&
-        isNearDuplicate(sig, lastSigRef.current)
-      ) {
-        const now = Date.now();
-        if (sameSinceRef.current === null) sameSinceRef.current = now;
-        if (!stuckRecheckDue(sameSinceRef.current, now)) {
-          setSkippedSame(true);
+      let reservationAt: number | undefined;
+      if (auto) {
+        const permission = await prepareLook({ sessionId });
+        if (!permission.allowed) {
+          if (permission.overBudget) {
+            budgetUntilRef.current = Date.now() + 5 * 60_000;
+            setBudgetHit(true);
+            onToast(t("这个小时看屏次数到上限了，先歇一会儿"));
+          }
           return;
         }
-        // The screen hasn't changed for two minutes: the user may be stuck.
-        // Look once more anyway and let the model decide on a hint or a skip.
-        note = "same-screen-2m";
-        sameSinceRef.current = null;
-      } else {
-        sameSinceRef.current = null;
+        reservationAt = permission.reservationAt;
       }
-      if (sig) lastSigRef.current = sig;
-      setSkippedSame(false);
-      const storageId = await uploadBlob(generateUploadUrl, blob);
-      lastSentAtRef.current = Date.now();
+      if (pausedRef.current || !live) return;
+      if (forcedSample) frameCache.current.add(forcedSample);
+      const pair = await readFreshFramePair(frameCache.current, getSourceId(), () => readSourceRef.current());
+      if (!pair.current || pausedRef.current || !live) return;
+      const sig = pair.current.signature;
+      if (auto && sig && lastSigRef.current && isNearDuplicate(sig, lastSigRef.current)) {
+        setSkippedSame(true);
+        return;
+      }
+      const discard = async (ids: Id<"_storage">[]): Promise<void> => { await discardUploads({ sessionId, storageIds: ids }); };
+      const uploaded = await uploadFramePair(pair, generateUploadUrl, discard);
+      storageId = uploaded.storageId;
       const res = await look({
         sessionId,
-        storageId,
+        ...uploaded,
         ...(note ? { note } : {}),
         ...(displayId ? { displayId } : {}),
+        ...(reservationAt !== undefined ? { reservationAt } : {}),
+        auto,
       });
-      if (res && res.overBudget) {
+      if (res.snapshotId) {
+        committed = true;
+        if (sig) lastSigRef.current = sig;
+        lastSentAtRef.current = Date.now();
+        setSkippedSame(false);
+      }
+      if (res.overBudget) {
         budgetUntilRef.current = Date.now() + 5 * 60_000;
         setBudgetHit(true);
         onToast(t("这个小时看屏次数到上限了，先歇一会儿"));
-      } else if (budgetHit) {
-        setBudgetHit(false);
-      }
+      } else if (budgetHit) setBudgetHit(false);
     } catch (error) {
+      if (!committed && storageId) {
+        await discardUploads({ sessionId, storageIds: [storageId] }).catch(() => undefined);
+      }
       onToast(t("抓屏失败：{0}", errorMessage(error)));
     } finally {
       busyRef.current = false;
       setCapturing(false);
     }
   };
+  useEffect(() => { sendScreenshotRef.current = sendScreenshot; });
 
-  const captureFrame = async (auto = false, note?: string) => {
-    if (busyRef.current || !live) return;
-    const video = videoRef.current;
-    if (!video || video.videoWidth === 0) {
+  const captureNow = (auto = false, note?: string) => {
+    if (!desktop && (!videoRef.current || videoRef.current.videoWidth === 0)) {
       onToast(t("先选择要分享的屏幕 / 标签页"));
-      return;
+      return Promise.resolve();
     }
-    await sendScreenshot(async () => {
-      // 1024 wide is plenty for the vision model and a third lighter than 1280.
-      const maxWidth = 1024;
-      const scale = Math.min(1, maxWidth / video.videoWidth);
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.round(video.videoWidth * scale);
-      canvas.height = Math.round(video.videoHeight * scale);
-      const context = canvas.getContext("2d");
-      if (!context) throw new Error("canvas unavailable");
-      context.drawImage(video, 0, 0, canvas.width, canvas.height);
-      const blob = await new Promise<Blob | null>((resolve) =>
-        canvas.toBlob(resolve, "image/jpeg", 0.72),
-      );
-      if (!blob) throw new Error(t("抓帧失败"));
-      return blob;
-    }, auto, note);
+    return sendScreenshot(auto, note);
   };
-
-  /** Electron: grab the primary screen via the main process (no picker). */
-  const captureDesktop = async (auto = false, note?: string) => {
-    if (!desktop) return;
-    await sendScreenshot(async () => {
-      const dataUrl = await desktop.capture(displayId ?? undefined);
-      if (!dataUrl) throw new Error(t("没有拿到屏幕画面"));
-      return await dataUrlToBlob(dataUrl);
-    }, auto, note, displayId ?? undefined);
-  };
-
-  /** What the 「让它看一眼」 button and the auto cadence do in this shell. */
-  const captureNow = (auto = false, note?: string) =>
-    desktop ? captureDesktop(auto, note) : captureFrame(auto, note);
 
   const captureRef = useRef(captureNow);
   useEffect(() => {
@@ -226,21 +251,29 @@ export function ScreenPanel({
     if (!desktop || !live) return;
     return desktop.onCapture((dataUrl) => {
       if (pausedRef.current) return;
-      void sendScreenshot(() => dataUrlToBlob(dataUrl));
+      void (async () => {
+        const blob = await dataUrlToBlob(dataUrl);
+        void sendScreenshotRef.current?.(false, undefined, {
+          blob,
+          capturedAt: Date.now(),
+          sourceId: `desktop:${displayId ?? "primary"}`,
+          signature: await frameSignature(blob),
+          exactKey: await frameContentKey(blob),
+        });
+      })().catch((error: unknown) => onToastRef.current(t("抓屏失败：{0}", errorMessage(error))));
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [desktop, live]);
+  }, [desktop, live, displayId]);
 
   const cadenceSeconds = CADENCES[cadenceIndex].seconds;
   useEffect(() => {
     // In the desktop shell capture works without sharing anything first.
-    if (!live || cadenceSeconds === 0 || watchingPaused) return;
+    if (!live || cadenceSeconds === 0 || watchingPaused || !autoEnabled) return;
     if (!desktop && !sharing) return;
     const timer = setInterval(() => {
       void captureRef.current(true);
     }, cadenceSeconds * 1000);
     return () => clearInterval(timer);
-  }, [desktop, sharing, live, cadenceSeconds, watchingPaused]);
+  }, [desktop, sharing, live, cadenceSeconds, watchingPaused, autoEnabled]);
 
   // Change-triggered capture (browser share): peek at the video every two
   // seconds and, when the screen changed noticeably, look right away instead
@@ -249,7 +282,7 @@ export function ScreenPanel({
   useEffect(() => {
     if (!live || cadenceSeconds === 0 || watchingPaused || !sharing) return;
     const timer = setInterval(() => {
-      if (busyRef.current || pausedRef.current) return;
+      if (busyRef.current || pausedRef.current || !autoEnabledRef.current) return;
       if (Date.now() < budgetUntilRef.current) return;
       const video = videoRef.current;
       if (!video || video.videoWidth === 0) return;
@@ -265,7 +298,26 @@ export function ScreenPanel({
       }
     }, 2000);
     return () => clearInterval(timer);
-  }, [sharing, live, cadenceSeconds, watchingPaused]);
+  }, [sharing, live, cadenceSeconds, watchingPaused, autoEnabled]);
+
+  // A local JPEG cache: local-only, bounded, and independent from automatic speech.
+  useEffect(() => {
+    if (!live || !sharing || watchingPaused || desktop) return;
+    const timer = setInterval(() => {
+      if (samplingRef.current || busyRef.current || pausedRef.current) return;
+      samplingRef.current = true;
+      void (async () => {
+        try {
+          if (!pausedRef.current) frameCache.current.add(await readSourceRef.current());
+        } catch (error) {
+          // Local buffering is optional, but its failure must not be invisible in development.
+          if (import.meta.env.DEV) console.debug("local-frame-buffer", error instanceof Error ? error.message : "frame capture failed");
+        }
+        finally { samplingRef.current = false; }
+      })();
+    }, 500);
+    return () => clearInterval(timer);
+  }, [sharing, live, watchingPaused, desktop]);
 
   const startShare = async (monitor: boolean) => {
     if (!navigator.mediaDevices?.getDisplayMedia) {
@@ -294,19 +346,19 @@ export function ScreenPanel({
         await videoRef.current.play().catch(() => undefined);
       }
       setSharing(true);
+      frameCache.current.clear();
       lastSigRef.current = null;
-      sameSinceRef.current = null;
       lastSentAtRef.current = 0;
       budgetUntilRef.current = 0;
       setBudgetHit(false);
-      // Grab the first frame soon after sharing starts so the model has a
-      // current screenshot even if the user never presses the button.
-      setTimeout(() => void captureRef.current(false), 900);
+      // The first frame is merely a candidate. It must pass the same local filters and server permission.
+      setTimeout(() => { if (live && !pausedRef.current) void captureRef.current(true); }, 900);
       const track = stream.getVideoTracks()[0];
       if (track) setSourceInfo(readCaptureTrack(track));
       track?.addEventListener("ended", () => {
         streamRef.current?.getTracks().forEach((t) => t.stop());
         streamRef.current = null;
+        frameCache.current.clear();
         setSharing(false);
       });
     } catch (error) {
@@ -317,9 +369,9 @@ export function ScreenPanel({
   const stopShare = () => {
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
+    frameCache.current.clear();
     if (videoRef.current) videoRef.current.srcObject = null;
     lastSigRef.current = null;
-    sameSinceRef.current = null;
     lastSentAtRef.current = 0;
     setSourceInfo({ surface: "unknown", width: 0, height: 0 });
     setSharing(false);
@@ -335,7 +387,7 @@ export function ScreenPanel({
           <p className="mt-0.5 text-xs text-[#7c8088]">
             {desktop
               ? t("桌面版：选择要看的显示器，Ctrl+Shift+Space 抓取")
-              : t("共享后每几秒自动抓拍，让它知道你在看什么")}
+              : t("画面只在本机保留最近两帧，需要看时才上传")}
           </p>
         </div>
         {desktop ? (
@@ -508,7 +560,7 @@ export function ScreenPanel({
         </button>
       </div>
       <p className="mt-3 text-[11px] leading-relaxed text-[#9a958a]">
-        {t("截图只存在你自己的 Convex 部署里，24 小时后自动删除，也可以随时暂停或清空；")}
+        {t("只有真的需要看的截图才会上传；已上传的截图 24 小时后自动删除，也可以随时暂停或清空。")}
         {" "}
         {desktop
           ? t("抓取当前选中的屏幕，不会弹选择框。")

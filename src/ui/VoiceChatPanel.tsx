@@ -32,17 +32,19 @@ export function VoiceChatPanel({
   onToast,
   autoStart,
   userId,
+  onSendText,
 }: {
   sessionId: Id<"sessions">;
   live: boolean;
   persona: PersonaId;
   onToast: (message: string) => void;
   userId?: Id<"users">;
+  onSendText: (text: string, spoken?: boolean) => Promise<void>;
   /** Came here via “语音开聊”: start listening as soon as the panel mounts. */
   autoStart?: boolean;
 }) {
   const fetchStreamingToken = useAction(api.voice.streamingToken);
-  const ask = useAction(api.sidecar.ask);
+  const sendToAgent = useCallback((text: string) => onSendText(text, true), [onSendText]);
   const [status, setStatus] = useState<VoiceStatus>("idle");
   const [caption, setCaption] = useState("");
   const [heardCount, setHeardCount] = useState(0);
@@ -140,7 +142,7 @@ export function VoiceChatPanel({
           setCaption("");
           setWaitingForMore(false);
           setHeardCount((count) => count + 1);
-          void ask({ sessionId, text, spoken: true }).catch((error) =>
+          void sendToAgent(text).catch((error) =>
             onToast(t("发送失败：{0}", errorMessage(error))),
           );
         },

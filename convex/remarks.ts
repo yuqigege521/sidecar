@@ -14,7 +14,8 @@ import {
   remarkKindValidator,
 } from "./schema";
 import { assertCanAccessSession, assertCanAccessUser } from "./authz";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
+import { allowsAutonomousSpeech } from "./attention";
 
 export const listRemarksInternal = internalQuery({
   args: { sessionId: v.id("sessions"), limit: v.optional(v.number()) },
@@ -123,9 +124,22 @@ export const addAgentRemark = internalMutation({
     intent: v.optional(
       v.union(v.literal("ask"), v.literal("note"), v.literal("hint")),
     ),
+    autonomous: v.optional(v.boolean()),
+    expectedAttentionVersion: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
-    return await ctx.db.insert("remarks", {
+    let owner: Doc<"users"> | null = null;
+    if (args.autonomous) {
+      const session = await ctx.db.get("sessions", args.sessionId);
+      const user = session?.userId ? await ctx.db.get("users", session.userId) : null;
+      if (
+        args.expectedAttentionVersion === undefined ||
+        !allowsAutonomousSpeech(user, Date.now()) ||
+        (user?.attentionVersion ?? 0) !== args.expectedAttentionVersion
+      ) return null;
+      owner = user;
+    }
+    const id = await ctx.db.insert("remarks", {
       sessionId: args.sessionId,
       role: "agent",
       kind: args.kind,
@@ -138,6 +152,14 @@ export const addAgentRemark = internalMutation({
       intent: args.intent,
       createdAt: Date.now(),
     });
+    // One shared cadence for all autonomous remarks, not one per source.
+    if (owner && (args.kind === "remark" || args.kind === "proactive")) {
+      await ctx.db.patch("users", owner._id, {
+        lastProactiveAt: Date.now(),
+        nextProactiveAt: Date.now() + (owner.proactiveCadenceMinutes ?? 45) * 60_000,
+      });
+    }
+    return id;
   },
 });
 

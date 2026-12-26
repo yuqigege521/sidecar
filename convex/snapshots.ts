@@ -8,6 +8,7 @@ import {
   query,
 } from "./_generated/server";
 import { assertCanAccessSession } from "./authz";
+import type { Id } from "./_generated/dataModel";
 import { LOOK_BUDGET_PER_HOUR } from "./lookBudget";
 import { frameTimeline } from "./frameTimeline";
 
@@ -17,13 +18,25 @@ export const recordSnapshot = internalMutation({
     sessionId: v.id("sessions"),
     storageId: v.id("_storage"),
     note: v.optional(v.string()),
+    capturedAt: v.optional(v.number()),
+    previousSnapshotId: v.optional(v.id("snapshots")),
     displayId: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
+    if (args.previousSnapshotId) {
+      const previous = await ctx.db.get("snapshots", args.previousSnapshotId);
+      if (!previous || previous.sessionId !== args.sessionId) {
+        throw new Error("上一帧截图不属于这场对话");
+      }
+    }
+    const takenAt = typeof args.capturedAt === "number" && Number.isFinite(args.capturedAt)
+      ? args.capturedAt
+      : Date.now();
     return await ctx.db.insert("snapshots", {
       sessionId: args.sessionId,
       storageId: args.storageId,
-      takenAt: Date.now(),
+      takenAt,
+      previousSnapshotId: args.previousSnapshotId,
       note: args.note,
       displayId: args.displayId,
     });
@@ -31,6 +44,61 @@ export const recordSnapshot = internalMutation({
 });
 
 /** Attach what the model recognized the user doing on this screenshot. */
+/** Store a requested pair atomically; unused or invalid predecessors are removed. */
+export const recordSnapshotPair = internalMutation({
+  args: {
+    sessionId: v.id("sessions"),
+    storageId: v.id("_storage"),
+    previousStorageId: v.optional(v.id("_storage")),
+    capturedAt: v.optional(v.number()),
+    previousCapturedAt: v.optional(v.number()),
+    displayId: v.optional(v.string()),
+    note: v.optional(v.string()),
+  },
+  handler: async (ctx, args): Promise<Id<"snapshots">> => {
+    const previous = args.previousStorageId !== args.storageId
+      && ((!args.previousCapturedAt && !args.capturedAt)
+        || (args.previousCapturedAt !== undefined && args.capturedAt !== undefined
+          && args.capturedAt >= args.previousCapturedAt
+          && args.capturedAt - args.previousCapturedAt <= 5000))
+      ? args.previousStorageId
+      : undefined;
+    if (args.previousStorageId && args.previousStorageId !== previous
+        && args.previousStorageId !== args.storageId) {
+      await ctx.storage.delete(args.previousStorageId);
+    }
+    try {
+      let previousSnapshotId: Id<"snapshots"> | undefined;
+      if (previous) {
+        previousSnapshotId = await ctx.db.insert("snapshots", {
+          sessionId: args.sessionId,
+          storageId: previous,
+          takenAt: typeof args.previousCapturedAt === "number" && Number.isFinite(args.previousCapturedAt)
+            ? args.previousCapturedAt : Date.now(),
+          displayId: args.displayId,
+        });
+      }
+      // Inserts run in one mutation, so the two records commit or roll back
+      // together. Storage deletion above is only the unusable upload cleanup.
+      return await ctx.db.insert("snapshots", {
+        sessionId: args.sessionId,
+        storageId: args.storageId,
+        takenAt: typeof args.capturedAt === "number" && Number.isFinite(args.capturedAt)
+          ? args.capturedAt : Date.now(),
+        previousSnapshotId,
+        note: args.note,
+        displayId: args.displayId,
+      });
+    } catch (error) {
+      for (const id of [args.previousStorageId, args.storageId]) {
+        if (!id) continue;
+        try { await ctx.storage.delete(id); } catch { /* best-effort rollback */ }
+      }
+      throw error;
+    }
+  },
+});
+
 export const setSnapshotActivity = internalMutation({
   args: { snapshotId: v.id("snapshots"), activity: v.string() },
   handler: async (ctx, args) => {

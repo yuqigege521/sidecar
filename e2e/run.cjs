@@ -231,7 +231,7 @@ async function installCaptureMock(page) {
       context.fillStyle = "white";
       context.font = "48px sans-serif";
       context.fillText("DESKTOP TEST", 60, 120);
-      const stream = canvas.captureStream(2);
+      const stream = canvas.captureStream(5);
       const track = stream.getVideoTracks()[0];
       const nativeSettings = track.getSettings.bind(track);
       track.getSettings = () => ({
@@ -240,7 +240,34 @@ async function installCaptureMock(page) {
         width: 1280,
         height: 720,
       });
+      window.__setCaptureColor = (color) => {
+        context.fillStyle = color;
+        context.fillRect(640, 360, 640, 360);
+        if (typeof track.requestFrame === "function") track.requestFrame();
+      };
+      window.__setCaptureText = (text) => {
+        context.fillStyle = "white";
+        context.fillRect(600, 20, 620, 170);
+        context.fillStyle = "#111827";
+        context.font = "38px sans-serif";
+        context.fillText(text, 615, 90, 595);
+        if (typeof track.requestFrame === "function") track.requestFrame();
+      };
       window.__captureTrack = track;
+      // Exercise actual adjacent changed frames, not repeated manual canvas writes.
+      // The small counter never changes the model's white test caption.
+      let pulse = 0;
+      window.__captureSequence = () => pulse;
+      const pulseTimer = window.setInterval(() => {
+        context.fillStyle = "#f8fafc";
+        context.fillRect(20, 680, 130, 28);
+        context.fillStyle = "#0f172a";
+        context.font = "18px sans-serif";
+        context.fillText(`FRAME ${pulse++}`, 22, 701);
+        if (typeof track.requestFrame === "function") track.requestFrame();
+      }, 120);
+      track.addEventListener("ended", () => window.clearInterval(pulseTimer), { once: true });
+      window.__stopCapturePulse = () => window.clearInterval(pulseTimer);
       return stream;
     };
   });
@@ -619,7 +646,7 @@ async function checkDeviceFlow() {
   }
 }
 
-(async () => {
+if (require.main === module) (async () => {
   fs.mkdirSync(OUT_DIR, { recursive: true });
   try {
     await checkGate();
@@ -641,3 +668,15 @@ async function checkDeviceFlow() {
   console.log(failures === 0 ? "\nE2E OK" : `\nE2E FAILED: ${failures} check(s)`);
   process.exit(failures === 0 ? 0 : 1);
 })();
+
+module.exports = {
+  startDevServer,
+  launch,
+  installCaptureMock,
+  watchErrors,
+  clickButtonText,
+  settle,
+  bodyText,
+  check,
+  failures: () => failures,
+};

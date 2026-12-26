@@ -249,7 +249,7 @@ export function RemarkCard({
   const chip =
     "rounded-full border border-[#e3ddd2] bg-white px-2 py-0.5 text-[10px] font-medium text-[#6b6e76]";
   return (
-    <div className="anim-rise flex gap-2.5">
+    <div className="anim-rise flex gap-2.5" data-remark-kind={remark.kind}>
       <div className="mt-0.5 shrink-0">
         <Orb size={30} pal={PERSONA_PAL[persona]}>
           {isSummary ? <FlagIcon size={13} /> : <PersonaIcon id={persona} size={15} />}

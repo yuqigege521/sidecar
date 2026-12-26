@@ -19,6 +19,7 @@ import { trackUsage } from "./usageTrack";
 import { reportServerError } from "./errorTrack";
 import { withLanguage } from "./lang";
 import { inQuietHours, msUntilQuietEnd } from "./quiet";
+import { attentionVersion } from "./attention";
 
 const TONE: Record<string, string> = {
   friend:
@@ -171,23 +172,23 @@ export const deliverTopic = internalAction({
       userId: args.userId,
     });
     if (!user) return;
-    // Respect the user's quiet hours: come back once the night is over.
+    const topic = await ctx.runQuery(internal.topics.getTopicInternal, {
+      topicId: args.topicId,
+    });
+    if (!topic || topic.status !== "pending") return;
+    if (user.attentionMode === "respond_only" || user.proactiveEnabled === false) {
+      await ctx.runMutation(internal.topics.setTopicStatus, {
+        topicId: args.topicId,
+        status: "dismissed",
+      });
+      return;
+    }
+    // Night-time work resumes in the morning; an explicit quiet mode dismisses.
     const quietFor = msUntilQuietEnd(user, Date.now());
     if (quietFor > 0) {
       await ctx.scheduler.runAfter(quietFor, internal.proactive.deliverTopic, {
         userId: args.userId,
         topicId: args.topicId,
-      });
-      return;
-    }
-    const topic = await ctx.runQuery(internal.topics.getTopicInternal, {
-      topicId: args.topicId,
-    });
-    if (!topic || topic.status !== "pending") return;
-    if (user.proactiveEnabled === false) {
-      await ctx.runMutation(internal.topics.setTopicStatus, {
-        topicId: args.topicId,
-        status: "dismissed",
       });
       return;
     }
@@ -227,18 +228,17 @@ export const deliverTopic = internalAction({
         .replace(/^["“]|["”]$/g, "")
         .trim();
       if (!cleaned) return;
-      await ctx.runMutation(internal.remarks.addAgentRemark, {
+      const created = await ctx.runMutation(internal.remarks.addAgentRemark, {
         sessionId: session._id,
         kind: "proactive",
         text: cleaned,
         tags: ["主动"],
+        autonomous: true,
+        expectedAttentionVersion: attentionVersion(user),
       });
       await ctx.runMutation(internal.topics.setTopicStatus, {
         topicId: args.topicId,
-        status: "used",
-      });
-      await ctx.runMutation(internal.users.markProactive, {
-        userId: args.userId,
+        status: created !== null ? "used" : "dismissed",
       });
     } catch (error) {
       await reportServerError(ctx, {
@@ -270,7 +270,7 @@ export const suggestNow = action({
       userId,
       force: true,
     });
-    if (!claimed) {
+    if (!claimed.claimed) {
       return { text: "刚才已经搭过话了，稍等一下我再找你。", spoken: false };
     }
     try {
@@ -354,9 +354,9 @@ export const gameChatTick = internalAction({
       if (lastAgent && now - lastAgent < 12 * 60_000) continue;
       const claimedGameSlot = await ctx.runMutation(
         internal.engagement.claimProactive,
-        { userId: user._id },
+        { userId: user._id, expectedVersion: attentionVersion(user) },
       );
-      if (!claimedGameSlot) continue;
+      if (!claimedGameSlot.claimed) continue;
       try {
         const memories = await gatherMemoryLines(ctx, user._id);
         const recent = await recentChat(ctx, session._id);
@@ -373,16 +373,15 @@ export const gameChatTick = internalAction({
           lang: user.lang,
           model: getChatModel(),
         });
-        await ctx.runMutation(internal.remarks.addAgentRemark, {
+        const created = await ctx.runMutation(internal.remarks.addAgentRemark, {
           sessionId: session._id,
           kind: "proactive",
           text: result.text,
           tags: result.usedSearch ? ["主动", "游戏", "联网"] : ["主动", "游戏"],
+          autonomous: true,
+          expectedAttentionVersion: attentionVersion(user),
         });
-        await ctx.runMutation(internal.users.markProactive, {
-          userId: user._id,
-        });
-        delivered++;
+        if (created !== null) delivered++;
       } catch (error) {
         await reportServerError(ctx, {
           userId: user._id,
@@ -426,8 +425,9 @@ export const tick = internalAction({
       if (lastUser && now - lastUser < 3 * 60_000) continue;
       const claimed = await ctx.runMutation(internal.engagement.claimProactive, {
         userId: user._id,
+        expectedVersion: attentionVersion(user),
       });
-      if (!claimed) continue;
+      if (!claimed.claimed) continue;
       try {
         const memories = await gatherMemoryLines(ctx, user._id);
         const [activity, recent, scene] = await Promise.all([
@@ -446,16 +446,15 @@ export const tick = internalAction({
           lang: user.lang,
           model: getChatModel(),
         });
-        await ctx.runMutation(internal.remarks.addAgentRemark, {
+        const created = await ctx.runMutation(internal.remarks.addAgentRemark, {
           sessionId: session._id,
           kind: "proactive",
           text: result.text,
           tags: result.usedSearch ? ["主动", "联网"] : ["主动"],
+          autonomous: true,
+          expectedAttentionVersion: attentionVersion(user),
         });
-        await ctx.runMutation(internal.users.markProactive, {
-          userId: user._id,
-        });
-        delivered++;
+        if (created !== null) delivered++;
       } catch (error) {
         await reportServerError(ctx, {
           userId: user._id,

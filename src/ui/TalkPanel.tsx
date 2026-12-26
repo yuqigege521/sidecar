@@ -10,19 +10,19 @@ import { MicIcon } from "./common";
 import { errorMessage, ensureNotifyPermission, uploadBlob } from "./commonUtils";
 
 export function TalkPanel({
-  sessionId,
   live,
   onToast,
   userId,
+  onSendText,
 }: {
   sessionId: Id<"sessions">;
   live: boolean;
   onToast: (message: string) => void;
   userId?: Id<"users">;
+  onSendText: (text: string, spoken?: boolean) => Promise<void>;
 }) {
   const generateUploadUrl = useMutation(api.sidecar.generateUploadUrl);
   const listen = useAction(api.voice.listen);
-  const ask = useAction(api.sidecar.ask);
   const wantRecordingRef = useRef(false);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
@@ -37,7 +37,7 @@ export function TalkPanel({
     ensureNotifyPermission();
     setSending(true);
     try {
-      await ask({ sessionId, text: trimmed });
+      await onSendText(trimmed);
       setText("");
     } catch (error) {
       onToast(t("发送失败：{0}", errorMessage(error)));
@@ -59,7 +59,7 @@ export function TalkPanel({
         onToast(t("没听清你说了什么，再说一次？"));
         return;
       }
-      await ask({ sessionId, text: transcript, spoken: true });
+      await onSendText(transcript, true);
     } catch (error) {
       const message = errorMessage(error);
       if (message.includes("ASSEMBLYAI_NOT_CONFIGURED")) {

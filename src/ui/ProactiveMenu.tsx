@@ -6,6 +6,7 @@ import { api } from "../../convex/_generated/api";
 import { type Doc } from "../../convex/_generated/dataModel";
 import { t } from "../lib/i18n";
 import { errorMessage } from "./commonUtils";
+import { stopSpeaking } from "../lib/speech";
 
 const CADENCE_OPTIONS = [
   { label: t("偶尔"), minutes: 90 },
@@ -26,6 +27,9 @@ export function ProactiveMenu({
 }) {
   const setProactive = useMutation(api.users.setProactive);
   const setQuietHours = useMutation(api.users.setQuietHours);
+  const setAttention = useMutation(api.users.setAttention);
+  const quietMode = user.attentionMode === "respond_only";
+  const autoAllowed = !quietMode && user.proactiveEnabled !== false;
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const enabled = user.proactiveEnabled !== false;
@@ -54,14 +58,15 @@ export function ProactiveMenu({
         type="button"
         onClick={() => setOpen(!open)}
         aria-expanded={open}
-        aria-label={t("主动搭话设置")}
+        aria-label={quietMode ? t("安静中，点击设置搭话偏好") : t("主动搭话设置")}
+        title={quietMode ? t("只在你主动问时回应") : t("主动搭话设置")}
         className={`shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
-          enabled
+          autoAllowed
             ? "border-violet-300 bg-violet-50 text-violet-700"
             : "border-[#e3ddd2] bg-white text-[#8a867c]"
         }`}
       >
-        {enabled ? t("主动搭话 · 开") : t("主动搭话 · 关")}
+        {quietMode ? t("安静中") : autoAllowed ? t("主动搭话 · 开") : t("主动搭话 · 关")}
       </button>
       {open && (
         <div className="anim-fade absolute right-0 top-[calc(100%+8px)] z-30 w-[min(20rem,calc(100vw-2.5rem))] rounded-2xl border border-[#e3ddd2] bg-white p-3.5 text-left shadow-[0_24px_50px_-20px_rgba(16,17,20,.35)]">
@@ -87,6 +92,30 @@ export function ProactiveMenu({
             >
               {enabled ? t("开着") : t("关着")}
             </button>
+          </div>
+          <div className="mt-3 rounded-xl bg-[#f5f3ee] p-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[11px] font-semibold text-[#101114]">{t("安静模式")}</p>
+              <button
+                type="button"
+                disabled={busy}
+                aria-pressed={quietMode}
+                aria-label={quietMode ? t("关闭安静模式，恢复主动陪聊") : t("开启安静模式：只在你主动问时回应")}
+                onClick={() => {
+                  if (!quietMode) stopSpeaking();
+                  void run(
+                    () => setAttention({ userId: user._id, mode: quietMode ? "normal" : "respond_only" }),
+                    quietMode ? t("已关闭安静模式，恢复主动陪聊") : t("已开启安静模式：只在你主动问时回应"),
+                  );
+                }}
+                className="btn-line px-2.5 py-1 text-[11px]"
+              >
+                {quietMode ? t("恢复主动陪聊") : t("让它安静一点")}
+              </button>
+            </div>
+            <p className="mt-1.5 text-[11px] leading-relaxed text-[#7c8088]">
+              {t("安静时仍然可以主动问它，不会自动看屏评论、搭话或朗读")}
+            </p>
           </div>
           <p className="mt-3 text-[11px] font-semibold text-[#101114]">
             {t("多久来找你一次")}

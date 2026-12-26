@@ -45,8 +45,11 @@ describe("proactive eligibility and claiming", () => {
     });
     const due = await t.query(internal.engagement.dueUsers, { limit: 4 });
     expect(due.map((user) => user._id)).toEqual(ids.slice(100, 104));
-    expect(await t.mutation(internal.engagement.claimProactive, { userId: due[0]._id })).toBe(true);
-    expect(await t.mutation(internal.engagement.claimProactive, { userId: due[0]._id })).toBe(false);
+    const claimedAt = Date.now();
+    expect(await t.mutation(internal.engagement.claimProactive, { userId: due[0]._id })).toMatchObject({ claimed: true });
+    expect((await t.run(async (ctx) => await ctx.db.get("users", due[0]._id)))?.nextProactiveAt)
+      .toBeGreaterThanOrEqual(claimedAt + 44 * 60_000);
+    expect(await t.mutation(internal.engagement.claimProactive, { userId: due[0]._id })).toMatchObject({ claimed: false });
     const after = await t.query(internal.engagement.dueUsers, { limit: 4 });
     expect(after.map((user) => user._id)).toEqual(ids.slice(101, 105));
   });
@@ -75,10 +78,10 @@ describe("proactive eligibility and claiming", () => {
         lastSeenAt: Date.now() - 10 * 60_000,
       }),
     );
-    expect(await t.mutation(internal.engagement.claimProactive, { userId: stale })).toBe(false);
+    expect(await t.mutation(internal.engagement.claimProactive, { userId: stale })).toMatchObject({ claimed: false });
     await t.mutation(api.engagement.heartbeat, { userId: stale });
-    expect(await t.mutation(internal.engagement.claimProactive, { userId: stale })).toBe(true);
-    expect(await t.mutation(internal.engagement.claimProactive, { userId: stale, force: true })).toBe(false);
+    expect(await t.mutation(internal.engagement.claimProactive, { userId: stale })).toMatchObject({ claimed: true });
+    expect(await t.mutation(internal.engagement.claimProactive, { userId: stale, force: true })).toMatchObject({ claimed: false });
   });
 
   it("keeps an unattended cron silent in an explicit UTC quiet window", async () => {
@@ -97,12 +100,12 @@ describe("proactive eligibility and claiming", () => {
       nextProactiveAt: now - 1000,
       createdAt: now - 100_000,
     }));
-    expect(await t.mutation(internal.engagement.claimProactive, { userId })).toBe(false);
+    expect(await t.mutation(internal.engagement.claimProactive, { userId })).toMatchObject({ claimed: false });
     const quietUser = await t.run(async (ctx) => ctx.db.get("users", userId));
     expect(quietUser?.lastProactiveAt).toBeUndefined();
     expect(quietUser?.nextProactiveAt).toBeGreaterThan(now);
     // This is an explicit user request, not an unattended cron.
-    expect(await t.mutation(internal.engagement.claimProactive, { userId, force: true })).toBe(true);
+    expect(await t.mutation(internal.engagement.claimProactive, { userId, force: true })).toMatchObject({ claimed: true });
   });
 
   it("allows an explicit manual request outside proactive hours, but shares its hold", async () => {
@@ -115,8 +118,31 @@ describe("proactive eligibility and claiming", () => {
       nextProactiveAt: Date.now() + 60 * 60_000,
       createdAt: Date.now() - 30 * 60_000,
     }));
-    expect(await t.mutation(internal.engagement.claimProactive, { userId })).toBe(false);
-    expect(await t.mutation(internal.engagement.claimProactive, { userId, force: true })).toBe(true);
-    expect(await t.mutation(internal.engagement.claimProactive, { userId, force: true })).toBe(false);
+    expect(await t.mutation(internal.engagement.claimProactive, { userId })).toMatchObject({ claimed: false });
+    expect(await t.mutation(internal.engagement.claimProactive, { userId, force: true })).toMatchObject({ claimed: true });
+    expect(await t.mutation(internal.engagement.claimProactive, { userId, force: true })).toMatchObject({ claimed: false });
+  });
+
+  it("admits a first visual, then atomically consumes only its own reservation", async () => {
+    const t = fixture();
+    const now = Date.now();
+    const userId = await t.run(async (ctx) => ctx.db.insert("users", {
+      deviceId: "visual-reservation", nickname: "看图", quietHoursEnabled: false,
+      proactiveEnabled: true, lastSeenAt: now, createdAt: now - 60_000,
+      nextProactiveAt: now + 60 * 60_000,
+    }));
+    const sessionId = await t.run(async (ctx) => ctx.db.insert("sessions", {
+      title: "测试", persona: "friend", status: "live", startedAt: now, userId,
+    }));
+    const permission = await t.action(api.sidecar.prepareLook, { sessionId });
+    expect(permission.allowed).toBe(true);
+    if (!permission.reservationAt) throw new Error("missing reservation");
+    const reservationAt = permission.reservationAt;
+    const consume = () => t.mutation(internal.engagement.claimProactive, {
+      userId, expectedVersion: 0, reservationAt,
+    });
+    expect(await consume()).toMatchObject({ claimed: true });
+    expect(await consume()).toMatchObject({ claimed: false });
+    expect(await t.action(api.sidecar.prepareLook, { sessionId })).toMatchObject({ allowed: false });
   });
 });

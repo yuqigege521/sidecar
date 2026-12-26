@@ -221,3 +221,14 @@ export const getSession = query({
   args: { sessionId: v.id("sessions") },
   handler: async (ctx, args) => await assertCanAccessSession(ctx, args.sessionId),
 });
+
+/** Remove only uncommitted frame uploads, within the caller's own session. */
+export const discardUploads = mutation({
+  args: { sessionId: v.id("sessions"), storageIds: v.array(v.id("_storage")) },
+  handler: async (ctx, args) => {
+    await assertCanAccessSession(ctx, args.sessionId);
+    for (const storageId of args.storageIds.slice(0, 2)) {
+      try { await ctx.storage.delete(storageId); } catch { /* idempotent cleanup */ }
+    }
+  },
+});
