@@ -56,8 +56,9 @@ export function SessionView({
   const [suggesting, setSuggesting] = useState(false);
 
   const sendUserText = async (text: string, spoken = false) => {
+    const visualIntent = wantsVisualContext(text);
     let framePair: UploadedFramePair | undefined;
-    if (wantsVisualContext(text)) {
+    if (visualIntent) {
       try {
         const pair = await readSharedFramePair(sessionId);
         if (pair?.current) {
@@ -69,7 +70,7 @@ export function SessionView({
         onToast(t("没有读到当前画面，这次先按文字回答"));
       }
     }
-    await ask({ sessionId, text, spoken, ...(framePair ? { framePair } : {}) });
+    await ask({ sessionId, text, spoken, ...(visualIntent ? { visualIntent: true } : {}), ...(framePair ? { framePair } : {}) });
   };
 
   if (session === undefined) {

@@ -14,6 +14,7 @@ import type * as authz from "../authz.js";
 import type * as cleanup from "../cleanup.js";
 import type * as cleanupTasks from "../cleanupTasks.js";
 import type * as context from "../context.js";
+import type * as conversationGuidance from "../conversationGuidance.js";
 import type * as crons from "../crons.js";
 import type * as engagement from "../engagement.js";
 import type * as errorTrack from "../errorTrack.js";
@@ -64,6 +65,7 @@ declare const fullApi: ApiFromModules<{
   cleanup: typeof cleanup;
   cleanupTasks: typeof cleanupTasks;
   context: typeof context;
+  conversationGuidance: typeof conversationGuidance;
   crons: typeof crons;
   engagement: typeof engagement;
   errorTrack: typeof errorTrack;

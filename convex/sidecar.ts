@@ -139,6 +139,7 @@ export const ask = action({
     sessionId: v.id("sessions"),
     text: v.string(),
     spoken: v.optional(v.boolean()),
+    visualIntent: v.optional(v.boolean()),
     framePair: v.optional(v.object({
       previousStorageId: v.optional(v.id("_storage")),
       storageId: v.id("_storage"),
@@ -202,6 +203,7 @@ export const ask = action({
       text,
       spoken: args.spoken,
       ...(requestedSnapshotId ? { snapshotId: requestedSnapshotId } : {}),
+      ...(args.visualIntent ? { visualIntent: true } : {}),
     });
   },
 });

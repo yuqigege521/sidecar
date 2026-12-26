@@ -43,4 +43,33 @@ describe("current question's image context", () => {
     expect(Buffer.from(result.images[0].split(",")[1], "base64").toString()).toBe("before");
     expect(Buffer.from(result.images[1].split(",")[1], "base64").toString()).toBe("now");
   });
+
+  it("never labels a text-only turn as an explicit screenshot request", async () => {
+    const { userTurnImageContext } = await import("./imageContext");
+    const text = userTurnImageContext({ imageCount: 0, visualRequested: false });
+    expect(text).toContain("没有附屏幕截图");
+    expect(text).toContain("正常回应用户当前说的话");
+    expect(text).not.toContain("这是用户本次明确要求读取的当前屏幕截图");
+  });
+
+  it("honestly distinguishes an unavailable requested image from a real pair", async () => {
+    const { userTurnImageContext } = await import("./imageContext");
+    expect(userTurnImageContext({ imageCount: 0, visualRequested: true }))
+      .toContain("没有可读取的屏幕截图");
+    expect(userTurnImageContext({ imageCount: 1, visualRequested: true }))
+      .toContain("本次附上");
+    expect(userTurnImageContext({ imageCount: 2, intervalMs: 501, visualRequested: true }))
+      .toContain("第一张比第二张早 501 毫秒");
+  });
+
+  it("includes older screen descriptions only for a real visual turn", async () => {
+    const { currentScreenBackground } = await import("./imageContext");
+    const payload = { activity: "正在玩一个示例游戏", scene: "刚刚：示例画面" };
+    expect(currentScreenBackground({ ...payload, visualIntent: false, imageCount: 0 })).toBe("");
+    expect(currentScreenBackground({ ...payload, visualIntent: true, imageCount: 0 })).toBe("");
+    expect(currentScreenBackground({ ...payload, visualIntent: true, imageCount: 1 }))
+      .toContain("示例游戏");
+    expect(currentScreenBackground({ ...payload, visualIntent: true, imageCount: 2 }))
+      .toContain("早前画面");
+  });
 });
