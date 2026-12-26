@@ -181,7 +181,7 @@ Implemented the agreed correctness, reliability and companion-experience work:
 
 ### Verified
 
-- **255 tests** in 28 Vitest files; **zero lint errors and zero warnings**.
+- **257 tests** in 29 Vitest files; **zero lint errors and zero warnings**.
 - The complete browser suite passes: language switching, trial privacy wording, merged turns, filler suppression, first STT connection, unexpected disconnect and reconnect, stop-cancels-reconnect, stale-caption clearing, `/s/:id` restore on refresh/back/forward, source/resolution labels and conversation deletion. No browser console errors.
 - Live checks for greeting, streamed chat/usage, error logs, screenshots, remembered game, Chinese substring search and cleanup passed.
 - The rebuilt executable `release/Sidecar 0.0.0.exe` (122,776,665 bytes) reports `SIDECAR_CAPTURE_OK bytes=133611`. It is unsigned because no signing certificate is configured.
@@ -193,3 +193,11 @@ The proactive scheduling fixtures now turn off quiet hours for the claim/eligibi
 ### Limits of the evidence
 
 The browser suite uses controlled streams and a fake STT WebSocket with the real token path, not a physical microphone or the real OS picker. Multi-monitor geometry is unit-tested and Electron capture is tested on this machine; switching among several physical displays remains hardware acceptance work. Recent-screen chronology is not frame-perfect game-state understanding, and third-party Supermemory deletion remains best-effort rather than a claim about every copy outside this application's control.
+
+### OAuth callback initialization race — 2026-12-26
+
+Session URL synchronization ran before AuthKit initialized and rewrote `/callback` to `/`, so the SDK lost the authorization code. A callback-path guard now preserves the URL until AuthKit finishes; normal success/error cleanup remains. The regression is covered at React StrictMode level in `src/ui/AppShell.test.tsx`.
+
+The original deployment was updated with the deployment key provided by the user: no replacement backend and no data migration. Key material is not committed to Git. Separately, the original trial provisioning still records `expiresAt = 2026-12-27T21:24:50Z`, and the earlier claim attempt returned the error `Invalid agent identity claim request body`. The expiry metadata does not by itself prove automatic data deletion. Completion of the formal deployment claim and preservation of long-term owner/data permissions remain separate follow-up work, not something this login fix claims to have solved.
+
+For this callback flow, a prior synthetic login attempted **zero code exchanges**; after the guard, the SDK exchanged the code and received user state. Actual WorkOS users then successfully logged in **both locally and on the deployed site**, with client-side `POST /user_management/authenticate` receiving HTTP 200 and the chat / personal-center UI becoming available. The verifier recorded only request paths, HTTP statuses and presence flags, not passwords or actual OAuth/PKCE values. Temporary browser profiles were removed. Deployment key material is not committed to Git. Together with these checks: **257 tests**, full lint, the release build, GitHub CI (run `51936122140`) and the public-site browser suite are green. The fix was committed as `659e387`, and the live bundle is `index-_BlUaPt2.js`.

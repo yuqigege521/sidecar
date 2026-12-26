@@ -82,6 +82,8 @@ The no-registration device trial is a convenience for trying Sidecar, not a form
 | User accounts and sign-in | **WorkOS AuthKit** (`convex/auth.config.ts`, `src/main.tsx`, `@convex-dev/workos`) |
 
 OAuth `/callback` must survive application startup until AuthKit has exchanged its code. Session-route canonicalization therefore skips that exact route; completion and error handling still apply the normal home-URL cleanup afterward. `src/ui/AppShell.test.tsx` covers the initialization-order regression under React StrictMode.
+
+Real WorkOS sign-in was verified locally and on the deployed site, including the actual client-side code exchange and arrival at the chat / account UI—not just a redirect. Private deployment credentials are kept out of the repository and are not printed in the documentation.
 | Frontend | React 19 + Vite + Tailwind v4 (`src/App.tsx`), served by Convex HTTP actions (`convex/http.ts`, `convex/site.ts`) |
 | Desktop shell | **Electron** tray app loading the same web app (`electron/main.cjs`, `electron/preload.cjs`) |
 | Tests | vitest + convex-test (`npm test`) |
