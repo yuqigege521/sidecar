@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { authCleanupUrl } from "./authRedirect";
+import { authCleanupUrl, isAuthCallbackPath } from "./authRedirect";
 
 describe("authCleanupUrl", () => {
   it("removes the callback path after WorkOS has exchanged the code", () => {
@@ -24,5 +24,14 @@ describe("authCleanupUrl", () => {
     expect(
       authCleanupUrl("https://app.example.com/auth/finish?code=1", "/auth/finish"),
     ).toBe("https://app.example.com/");
+  });
+});
+
+describe("isAuthCallbackPath", () => {
+  it("protects the AuthKit callback from ordinary session routing", () => {
+    expect(isAuthCallbackPath("/callback")).toBe(true);
+    expect(isAuthCallbackPath("/callback/")).toBe(true);
+    expect(isAuthCallbackPath("/")).toBe(false);
+    expect(isAuthCallbackPath("/s/a-session")).toBe(false);
   });
 });

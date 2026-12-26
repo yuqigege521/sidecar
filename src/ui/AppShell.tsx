@@ -13,6 +13,7 @@ import {
 } from "../lib/i18n";
 import { getDesktopBridge } from "../lib/desktop";
 import { stopSpeaking } from "../lib/speech";
+import { isAuthCallbackPath } from "../lib/authRedirect";
 import { readSessionSelection, sessionPath, sessionIdFromPath } from "../lib/sessionRoute";
 import { BrandMark } from "./common";
 import { errorMessage, clearUnread } from "./commonUtils";
@@ -137,6 +138,8 @@ export function AppShell({
 
   // Open sessions as stable links; no reload or external redirect is involved.
   useEffect(() => {
+    // This effect runs before AuthKit initializes. Keep code/state intact for it.
+    if (isAuthCallbackPath(window.location.pathname)) return;
     const target = selectedId && !profileOpen ? sessionPath(selectedId) : "/";
     if (window.location.pathname !== target) {
       window.history.pushState(null, "", target);

@@ -80,6 +80,8 @@ The no-registration device trial is a convenience for trying Sidecar, not a form
 | Long-term memory (profile + writes) | **Supermemory** (`convex/supermemory.ts`) |
 | Chat + vision model | Any OpenAI-compatible endpoint (`convex/llm.ts`), e.g. Nebius Token Factory |
 | User accounts and sign-in | **WorkOS AuthKit** (`convex/auth.config.ts`, `src/main.tsx`, `@convex-dev/workos`) |
+
+OAuth `/callback` must survive application startup until AuthKit has exchanged its code. Session-route canonicalization therefore skips that exact route; completion and error handling still apply the normal home-URL cleanup afterward. `src/ui/AppShell.test.tsx` covers the initialization-order regression under React StrictMode.
 | Frontend | React 19 + Vite + Tailwind v4 (`src/App.tsx`), served by Convex HTTP actions (`convex/http.ts`, `convex/site.ts`) |
 | Desktop shell | **Electron** tray app loading the same web app (`electron/main.cjs`, `electron/preload.cjs`) |
 | Tests | vitest + convex-test (`npm test`) |
