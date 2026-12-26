@@ -28,6 +28,9 @@ export default function Root() {
   return (
     <AuthKitProvider
       clientId={workosClientId}
+      // Intentional public-client flow: refresh tokens live in localStorage and
+      // rotate via WorkOS. Unlike HttpOnly cookies, browser scripts can read them.
+      devMode={true}
       redirectUri={workosRedirectUri}
       onRedirectCallback={() => {
         // AuthKit exchanges the code and strips its query params, but leaves

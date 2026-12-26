@@ -66,6 +66,8 @@ Built for **Build Break** (https://buildbreak.sh) with **Convex**, **AssemblyAI*
 
 The no-registration device trial is a convenience for trying Sidecar, not a formal private account. Its sessions, memories and screenshots are stored in the Convex deployment, and microphone/screen/AI workloads are sent to the configured third-party providers where relevant. The sign-in gate now says so explicitly; it no longer claims data stays only on the device. Use WorkOS login for the actual account-backed workflow and cross-device continuity.
 
+**WorkOS session storage** — the frontend intentionally uses AuthKit's supported public-client flow (`devMode={true}`). Here, the SDK keeps and rotates refresh tokens in browser localStorage; that option selects token storage, **not a fake or mock login**. The earlier cookie-mode renewal did not supply a usable refresh credential in this integration. Browser scripts can read localStorage tokens, unlike an HttpOnly cookie, so XSS protection remains important. Passwords are not stored in this browser key, and WorkOS still performs sign-in while Convex still verifies the signed identity and data ownership. Token lifetime and revocation behavior are not bypassed. A first-party HttpOnly session remains a possible later hardening step.
+
 
 ## Stack
 
