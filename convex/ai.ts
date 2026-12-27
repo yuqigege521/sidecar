@@ -475,6 +475,7 @@ export const reactToSnapshot = internalAction({
 export const replyToUser = internalAction({
   args: {
     sessionId: v.id("sessions"),
+    userMessageId: v.optional(v.id("remarks")),
     text: v.string(),
     spoken: v.optional(v.boolean()),
     snapshotId: v.optional(v.id("snapshots")),
@@ -490,7 +491,9 @@ export const replyToUser = internalAction({
     if (!session || session.status !== "live") return;
     const userId = session.userId;
     try {
-      if (args.recordUser !== false) {
+      if (args.recordUser === true) {
+        // Compatibility for an in-flight legacy scheduled action. New direct
+        // turns are claimed in `ask` before this action is scheduled.
         await ctx.runMutation(internal.users.markUserMessage, { sessionId: args.sessionId, text: args.text });
       }
       // Every input is fetched in parallel (history, memory profile, semantic
@@ -524,9 +527,13 @@ export const replyToUser = internalAction({
             })
             : Promise.resolve(""),
         ]);
-      // The just-saved user message is the last row; it goes in as the live turn.
+      // The request identifies its exact user row: a quickly arriving next
+      // sentence must not silently become the context of an in-flight reply.
+      const currentIndex = args.userMessageId
+        ? remarks.findIndex((remark) => remark._id === args.userMessageId)
+        : remarks.length - 1;
       const history = remarks
-        .slice(0, Math.max(0, remarks.length - 1))
+        .slice(0, Math.max(0, currentIndex))
         .filter((remark: { text: string }) => !remark.text.startsWith("⚠️"))
         .slice(-12);
       const related = relatedMemoryLines(relatedFacts, memoryBlock);

@@ -8,15 +8,31 @@ import {
 import { assertCanAccessUser } from "./authz";
 import { rateLimit } from "./rates";
 
-/** Commit a direct user turn after its request-scoped frames are durable. */
+/** Commit a direct user turn once, before its request-scoped model work starts. */
 export const markUserMessage = internalMutation({
-  args: { sessionId: v.id("sessions"), text: v.string() },
+  args: {
+    sessionId: v.id("sessions"),
+    text: v.string(),
+    // Opaque client-generated idempotency key, never the transcript itself.
+    clientRequestId: v.optional(v.string()),
+  },
   handler: async (ctx, args) => {
-    await ctx.db.insert("remarks", {
+    if (args.clientRequestId !== undefined) {
+      if (!/^[A-Za-z0-9_-]{8,128}$/.test(args.clientRequestId)) {
+        throw new Error("Invalid user-turn request id");
+      }
+      const existing = await ctx.db.query("remarks")
+        .withIndex("by_session_request", (q) =>
+          q.eq("sessionId", args.sessionId).eq("clientRequestId", args.clientRequestId)
+        ).first();
+      if (existing) return null;
+    }
+    return await ctx.db.insert("remarks", {
       sessionId: args.sessionId,
       role: "user",
       kind: "user",
       text: args.text,
+      clientRequestId: args.clientRequestId,
       createdAt: Date.now(),
     });
   },

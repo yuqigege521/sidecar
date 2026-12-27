@@ -8,9 +8,10 @@ export const replyToUser = internalAction({
   args: {
     sessionId: v.id("sessions"), text: v.string(), spoken: v.optional(v.boolean()),
     snapshotId: v.optional(v.id("snapshots")), recordUser: v.optional(v.boolean()),
+    userMessageId: v.optional(v.id("remarks")),
   },
   handler: async (ctx, args) => {
-    if (args.recordUser !== false) {
+    if (args.recordUser === true) {
       await ctx.runMutation(internal.users.markUserMessage, {
         sessionId: args.sessionId, text: args.text,
       });

@@ -139,6 +139,9 @@ export const ask = action({
     sessionId: v.id("sessions"),
     text: v.string(),
     spoken: v.optional(v.boolean()),
+    // Opaque idempotency key. It is scoped to this session and contains no
+    // transcript; the conversation record is still the only stored user text.
+    clientRequestId: v.optional(v.string()),
     visualIntent: v.optional(v.boolean()),
     framePair: v.optional(v.object({
       previousStorageId: v.optional(v.id("_storage")),
@@ -178,6 +181,14 @@ export const ask = action({
       return;
     }
     await rateLimit(ctx, "llmGlobal");
+    // A repeated delivery of this same input returns null before it can claim
+    // another frame, user line or model call. The Convex mutation is atomic.
+    const userMessageId = await ctx.runMutation(internal.users.markUserMessage, {
+      sessionId: args.sessionId,
+      text,
+      ...(args.clientRequestId ? { clientRequestId: args.clientRequestId } : {}),
+    });
+    if (!userMessageId) return;
     let requestedSnapshotId: Id<"snapshots"> | undefined;
     if (args.framePair) {
       const pair = args.framePair;
@@ -197,10 +208,13 @@ export const ask = action({
         throw error;
       }
     }
-    // The model owns all direct user turns so request images cannot race ahead.
+    // The user line is already durable. Bind the selected frames before the
+    // model is admitted so neither images nor a second user line can race it.
     await ctx.scheduler.runAfter(0, internal.ai.replyToUser, {
       sessionId: args.sessionId,
+      userMessageId,
       text,
+      recordUser: false,
       spoken: args.spoken,
       ...(requestedSnapshotId ? { snapshotId: requestedSnapshotId } : {}),
       ...(args.visualIntent ? { visualIntent: true } : {}),

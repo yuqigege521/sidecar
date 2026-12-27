@@ -68,7 +68,9 @@ describe("adjacent snapshot storage", () => {
       sessionId, text: "这个怎么处理？",
       framePair: { previousStorageId: before, storageId: current, previousCapturedAt: capturedAt - 500, capturedAt },
     });
-    expect(await t.run(async (ctx) => ctx.db.query("remarks").collect())).toHaveLength(0);
+    // The input is committed once up front; no model call is scheduled until
+    // both frames are durable. It must not insert the user line a second time.
+    expect((await t.run(async (ctx) => ctx.db.query("remarks").collect())).map((row) => row.kind)).toEqual(["user"]);
     vi.runAllTimers();
     await t.finishInProgressScheduledFunctions();
     const completed = await t.run(async (ctx) => ctx.db.query("remarks").collect());

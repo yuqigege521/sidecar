@@ -38,6 +38,19 @@ const KEEP = flag("--keep");
 const HEADED = flag("--headed");
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+async function withDeadline(promise, label, ms) {
+  let timer;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`Timed out: ${label}`)), ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 let failures = 0;
 function check(name, ok, detail) {
   console.log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? ` — ${detail}` : ""}`);
@@ -70,6 +83,7 @@ async function launch(withFakeAudio = false) {
   return puppeteer.launch({
     executablePath: chromePath(),
     headless: HEADED ? false : "new",
+    protocolTimeout: 15000,
     args: [
       "--no-first-run",
       "--disable-gpu",
@@ -191,7 +205,8 @@ async function installStreamingMock(page) {
     window.__sttConnections = 0;
     const NativeWebSocket = window.WebSocket;
     class FakeStreamingSocket {
-      constructor() {
+      constructor(url) {
+        this.url = url;
         this.readyState = 0;
         this.binaryType = "blob";
         this.onmessage = null;
@@ -213,7 +228,7 @@ async function installStreamingMock(page) {
     window.WebSocket = new Proxy(NativeWebSocket, {
       construct(target, args, receiver) {
         if (String(args[0]).startsWith("wss://streaming.assemblyai.com/")) {
-          return new FakeStreamingSocket();
+          return new FakeStreamingSocket(args[0]);
         }
         return Reflect.construct(target, args, receiver);
       },
@@ -478,13 +493,20 @@ async function checkDeviceFlow() {
     }
     check("streaming STT connected (deterministic mock)", socketReady);
     if (socketReady) {
-      const emit = async (order, transcript, final) => page.evaluate(({ order, transcript, final }) => {
-        window.__sidecarStt.emit({ type: "Turn", turn_order: order, transcript, end_of_turn: final });
-      }, { order, transcript, final });
+      const emit = async (order, transcript, final, confidence) => page.evaluate(({ order, transcript, final, confidence }) => {
+        const message = { type: "Turn", turn_order: order, transcript, end_of_turn: final };
+        if (typeof confidence === "number") {
+          // Protocol-only evidence, not an OS audio or microphone fixture.
+          message.words = [{ text: transcript, start: 0, end: 180, confidence }];
+        }
+        window.__sidecarStt.emit(message);
+      }, { order, transcript, final, confidence });
       const userBubbles = () => page.evaluate(() =>
         [...document.querySelectorAll('.justify-end .bg-\\[\\#101114\\]')].map((node) => node.textContent),
       );
       await page.evaluate(() => window.__sidecarStt.emit({ type: "Begin" }));
+      const vadThreshold = await page.evaluate(() => new URL(window.__sidecarStt.url).searchParams.get("vad_threshold"));
+      check("voice detection uses the documented reduced-noise setting", vadThreshold === "0.35");
       await emit(0, "我想知道关于 AI 的新闻", true);
       await sleep(700);
       let bubbles = await userBubbles();
@@ -514,6 +536,19 @@ async function checkDeviceFlow() {
       await sleep(2200);
       bubbles = await userBubbles();
       check("lone fillers do not become questions", bubbles.length === beforeFillers && !bubbles.some((text) => /^嗯[。.!！]*$/.test(text)), JSON.stringify(bubbles));
+      await emit(4, "是", true, 0.2);
+      await sleep(2200);
+      bubbles = await userBubbles();
+      check("a short low-evidence yes is not turned into a new message",
+        bubbles.length === beforeFillers && !bubbles.some((text) => /^是[。.]*$/.test(text)),JSON.stringify(bubbles));
+      await emit(5, "是的", true, 0.95);
+      let realShortAnswer = false;
+      for (let i = 0; i < 24; i++) {
+        await sleep(300);
+        bubbles = await userBubbles();
+        if (bubbles.some((text) => text === "是的")) { realShortAnswer = true; break; }
+      }
+      check("a clear short yes remains a valid user turn", realShortAnswer, JSON.stringify(bubbles));
       // A real unexpected WS close is enough to test bounded reconnect and
       // cancellation; no permission prompt or real AssemblyAI WS is involved.
       const firstConnectionCount = await page.evaluate(() => window.__sttConnections);
@@ -582,17 +617,53 @@ async function checkDeviceFlow() {
 
     const sessionPathname = await page.evaluate(() => window.location.pathname);
     check("conversation has a stable /s/:id permalink", /^\/s\/[A-Za-z0-9_-]{6,100}$/.test(sessionPathname), sessionPathname);
-    await page.reload({ waitUntil: "networkidle2", timeout: 60000 });
+    await page.evaluate(() => { window.__beforeNavigationCheck = true; });
+    try {
+      console.log("Navigation: create the Chrome DevTools session");
+      const cdp = await withDeadline(page.createCDPSession(), "create CDP session", 10000);
+      await withDeadline(cdp.send("Page.enable"), "enable the Page protocol", 10000);
+      // Exercise Chrome's real reload command without relying on this driver
+      // version's navigation-wait lifecycle. The old marker and restored text
+      // below still verify that the document genuinely reloaded.
+      console.log("Navigation: request the real Chrome reload");
+      await withDeadline(cdp.send("Page.reload", {}), "Chrome's Page.reload command", 10000);
+      await withDeadline(cdp.detach(), "detach the navigation CDP session", 10000);
+      console.log("Navigation: verify destruction of the old document");
+      await withDeadline(
+        page.waitForFunction(() => !window.__beforeNavigationCheck, { timeout: 10000 }),
+        "wait for the reloaded document",
+        15000,
+      );
+    } catch (error) {
+      const diagnostic = await Promise.race([
+        page.evaluate(() => ({
+          readyState: document.readyState,
+          pathname: location.pathname,
+          oldDocumentPresent: Boolean(window.__beforeNavigationCheck),
+          title: document.title,
+          scrollHeight: document.documentElement.scrollHeight,
+        })),
+        new Promise((resolve) => setTimeout(() => resolve({evaluationTimedOut: true}), 5000)),
+      ]).catch((evaluationError) => ({evaluationError: String(evaluationError)}));
+      console.error("Reload diagnostic:", JSON.stringify(diagnostic));
+      await withDeadline(
+        page.screenshot({ path: path.join(OUT_DIR, "reload-failed.png") }).catch(() => undefined),
+        "capture the reload failure screenshot",
+        10000,
+      );
+      throw error;
+    }
     await settle(page, 1800);
     check(
       "refresh restores the same conversation",
+      await page.evaluate(() => !window.__beforeNavigationCheck) &&
       (await bodyText(page)).includes("e2e ping") &&
         (await page.evaluate(() => window.location.pathname)) === sessionPathname,
     );
-    await page.goBack();
+    await page.goBack({ waitUntil: "domcontentloaded" });
     await settle(page, 1600);
     check("browser Back returns to the landing page", /最近的对话/.test(await bodyText(page)));
-    await page.goForward();
+    await page.goForward({ waitUntil: "domcontentloaded" });
     await settle(page, 1600);
     check("browser Forward reopens the same conversation", (await bodyText(page)).includes("e2e ping"));
 
@@ -649,8 +720,11 @@ async function checkDeviceFlow() {
     }
     check("no console errors", errors.length === 0, errors.join(" | ") || undefined);
   } finally {
-    await browser.close();
-    stop();
+    await withDeadline(browser.close(), "close the isolated browser", 10000).catch(() => {
+      const process = browser.process();
+      if (process?.exitCode === null) process.kill("SIGKILL");
+    });
+    await withDeadline(Promise.resolve().then(stop), "stop the isolated dev server", 10000);
   }
 }
 

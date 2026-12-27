@@ -54,8 +54,12 @@ export function SessionView({
   const [savingTitle, setSavingTitle] = useState(false);
   const [ending, setEnding] = useState(false);
   const [suggesting, setSuggesting] = useState(false);
+  const [speechEnabled, setSpeechEnabled] = useState(true);
 
   const sendUserText = async (text: string, spoken = false) => {
+    // An explicit new turn re-enables output, without starting another one of
+    // the speech generations that was superseded by ending voice.
+    setSpeechEnabled(true);
     const visualIntent = wantsVisualContext(text);
     let framePair: UploadedFramePair | undefined;
     if (visualIntent) {
@@ -70,7 +74,7 @@ export function SessionView({
         onToast(t("没有读到当前画面，这次先按文字回答"));
       }
     }
-    await ask({ sessionId, text, spoken, ...(visualIntent ? { visualIntent: true } : {}), ...(framePair ? { framePair } : {}) });
+    await ask({ sessionId, text, spoken, clientRequestId: crypto.randomUUID(), ...(visualIntent ? { visualIntent: true } : {}), ...(framePair ? { framePair } : {}) });
   };
 
   if (session === undefined) {
@@ -273,10 +277,11 @@ export function SessionView({
         autoStart={autoVoice}
         userId={session.userId}
         onSendText={sendUserText}
+        onPlaybackEnabledChange={setSpeechEnabled}
       />
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1.08fr)_minmax(0,0.92fr)]">
         <div className="flex min-w-0 flex-col gap-5">
-          <Feed session={session} onToast={onToast} autoEnabled={attention?.enabled === true} />
+          <Feed session={session} onToast={onToast} autoEnabled={attention?.enabled === true} speechEnabled={speechEnabled} />
           <TalkPanel sessionId={sessionId} live={live} onToast={onToast} userId={session.userId} onSendText={sendUserText} />
         </div>
         <div className="flex min-w-0 flex-col gap-5">

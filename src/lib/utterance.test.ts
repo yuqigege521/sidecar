@@ -73,6 +73,39 @@ describe("TurnAggregator", () => {
     expect(sent).toEqual(["我想知道最近的新闻"]);
   });
 
+  it("filters only a short response with weak final word evidence", () => {
+    const { aggregator, sent } = create();
+    expect(aggregator.accept({
+      order: 0, text: "是。", final: true,
+      words: [{ text: "是。", start: 0, end: 180, confidence: 0.2 }],
+    })).toBe("filler");
+    expect(aggregator.accept({
+      order: 1, text: "是的。", final: true,
+      words: [{ text: "是的。", start: 0, end: 240, confidence: 0.94 }],
+    })).toBe("speech");
+    vi.runAllTimers();
+    expect(sent).toEqual(["是的。"]);
+  });
+
+  it("keeps short sentences, untimed real replies and incomplete evidence", () => {
+    const { aggregator, sent } = create();
+    aggregator.accept({
+      order: 0, text: "是的，我们继续", final: true,
+      words: [{ text: "是的，我们继续", start: 0, end: 160, confidence: 0.2 }],
+    });
+    aggregator.accept({
+      order: 1, text: "是", final: true, words: [],
+    });
+    aggregator.accept({
+      order: 2, text: "ok", final: true,
+      words: [{ text: "ok", start: 0, end: 700, confidence: 0.2 }],
+    });
+    vi.runAllTimers();
+    // Adjacent final chunks are deliberately merged into a single thought;
+    // the important property is that every substantive input remains present.
+    expect(sent).toEqual(["是的，我们继续 是 ok"]);
+  });
+
   it("never sends a lone filler or a recognized echo", () => {
     const { aggregator, sent, ignored } = create({
       isEcho: (text) => text.includes("我上次说过"),

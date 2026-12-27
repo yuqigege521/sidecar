@@ -89,6 +89,8 @@ export default defineSchema({
     role: v.union(v.literal("agent"), v.literal("user")),
     kind: remarkKindValidator,
     text: v.string(),
+    // The first input owns this id; a repeated ask cannot schedule a second reply.
+    clientRequestId: v.optional(v.string()),
     snapshotId: v.optional(v.id("snapshots")),
     score: v.optional(v.number()),
     tags: v.optional(v.array(v.string())),
@@ -105,7 +107,8 @@ export default defineSchema({
     ),
     createdAt: v.number(),
   })
-    .index("by_session", ["sessionId", "createdAt"]),
+    .index("by_session", ["sessionId", "createdAt"])
+    .index("by_session_request", ["sessionId", "clientRequestId"]),
 
   memories: defineTable({
     userId: v.id("users"),

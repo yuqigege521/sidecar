@@ -25,10 +25,12 @@ export function Feed({
   session,
   onToast,
   autoEnabled,
+  speechEnabled = true,
 }: {
   session: Doc<"sessions">;
   onToast: (message: string) => void;
   autoEnabled: boolean;
+  speechEnabled?: boolean;
 }) {
   const live = session.status === "live";
   const rawTtsSpeak = useAction(api.tts.speak);
@@ -68,8 +70,22 @@ export function Feed({
   // streamed reply grows sentence by sentence), and which ones were announced.
   const spokenCharsRef = useRef<Map<string, number>>(new Map());
   const announcedRef = useRef<Set<string>>(new Set());
+  // Ending voice is not a pause button: do not resume an old pending sentence
+  // when a later user turn re-enables speech.
+  const speechCancelledRef = useRef<Set<string>>(new Set());
 
-  // A new preference must stop audio already committed by an older mode.
+  // Ending voice also disables the remainder of the already requested reply.
+  // Without this latch, a model chunk landing just after stop could speak even
+  // though the current audio and queue were cancelled correctly.
+  useEffect(() => {
+    if (!live || !speechEnabled) {
+      stopSpeaking();
+      clearUnread();
+      for (const remark of remarks ?? []) {
+        if (remark.role === "agent") speechCancelledRef.current.add(remark._id);
+      }
+    }
+  }, [live, speechEnabled, remarks]);
   useEffect(() => {
     if (!autoEnabled) {
       stopSpeaking();
@@ -91,6 +107,7 @@ export function Feed({
       spokenCharsRef.current = new Map(
         remarks.map((remark) => [remark._id, remark.text.length]),
       );
+      speechCancelledRef.current.clear();
       announcedRef.current = new Set(remarks.map((remark) => remark._id));
       return;
     }
@@ -101,9 +118,10 @@ export function Feed({
         fresh.add(remark._id);
       }
     }
-    if (!live || muted) return;
+    if (!live || muted || !speechEnabled) return;
     for (const remark of remarks) {
       if (remark.role !== "agent" || remark.text.startsWith("⚠️")) continue;
+      if (speechCancelledRef.current.has(remark._id)) continue;
       if (!allowsAgentInterruption(remark.kind, autoEnabled)) continue;
       const streaming = (remark as { streaming?: boolean }).streaming === true;
       // While a reply is still streaming, only complete sentences are safe to
@@ -136,7 +154,7 @@ export function Feed({
         notifyBackground(remark.text);
       }
     }
-  }, [remarks, snapshotMeta, ttsSpeak, session._id, session.persona, live, muted, autoEnabled]);
+  }, [remarks, snapshotMeta, ttsSpeak, session._id, session.persona, live, muted, autoEnabled, speechEnabled]);
 
   useEffect(() => {
     if (!term.trim() || !searchResults) return;

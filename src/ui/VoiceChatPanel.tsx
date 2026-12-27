@@ -7,7 +7,7 @@ import { api } from "../../convex/_generated/api";
 import { type Id } from "../../convex/_generated/dataModel";
 import { downsampleToInt16 } from "../lib/audio";
 import { t } from "../lib/i18n";
-import { TurnAggregator } from "../lib/utterance";
+import { TurnAggregator, type SpeechWord } from "../lib/utterance";
 import { nextReconnectAttempt } from "../lib/reconnect";
 import { stopSpeaking, isSelfEcho } from "../lib/speech";
 import { PERSONA_PAL, type PersonaId } from "./personas";
@@ -19,6 +19,11 @@ type VoiceStatus = "idle" | "connecting" | "listening";
 const ASSEMBLYAI_WS_URL = "wss://streaming.assemblyai.com/v3/ws";
 
 const VOICE_SAMPLE_RATE = 16000;
+// AssemblyAI defaults VAD detection to .2. A modest increase reduces
+// non-speech noise being treated as a turn without inventing a per-user
+// "cough" setting. Transcript evidence below handles short false words.
+// https://www.assemblyai.com/docs/streaming/api-spec/streaming-websocket
+const VAD_THRESHOLD = "0.35";
 
 /**
  * Real-time voice conversation: mic → 16 kHz PCM → AssemblyAI streaming
@@ -33,6 +38,7 @@ export function VoiceChatPanel({
   autoStart,
   userId,
   onSendText,
+  onPlaybackEnabledChange,
 }: {
   sessionId: Id<"sessions">;
   live: boolean;
@@ -40,6 +46,7 @@ export function VoiceChatPanel({
   onToast: (message: string) => void;
   userId?: Id<"users">;
   onSendText: (text: string, spoken?: boolean) => Promise<void>;
+  onPlaybackEnabledChange?: (enabled: boolean) => void;
   /** Came here via “语音开聊”: start listening as soon as the panel mounts. */
   autoStart?: boolean;
 }) {
@@ -58,7 +65,9 @@ export function VoiceChatPanel({
     generationRef.current++;
     if (retryTimerRef.current !== null) window.clearTimeout(retryTimerRef.current);
     stopRef.current?.();
-  }, []);
+    stopSpeaking();
+    onPlaybackEnabledChange?.(false);
+  }, [onPlaybackEnabledChange]);
   useEffect(() => {
     const mount = mountGenerationRef.current + 1;
     mountGenerationRef.current = mount;
@@ -79,6 +88,7 @@ export function VoiceChatPanel({
     }
     const generation = generationRef.current;
     if (!live || generationRef.current !== generation) return;
+    onPlaybackEnabledChange?.(true);
     if (retryTimerRef.current !== null) window.clearTimeout(retryTimerRef.current);
     retryTimerRef.current = null;
     ensureNotifyPermission();
@@ -120,6 +130,7 @@ export function VoiceChatPanel({
       const params = new URLSearchParams({
         token,
         sample_rate: String(VOICE_SAMPLE_RATE),
+        vad_threshold: VAD_THRESHOLD,
         encoding: "pcm_s16le",
         speech_model: "assemblyai-stt-3-7-realtime-agent",
         // Check endpoints a little later, and let an unfinished thought survive
@@ -223,6 +234,7 @@ export function VoiceChatPanel({
             transcript?: string;
             end_of_turn?: boolean;
             turn_order?: number;
+            words?: SpeechWord[];
           };
           if (msg.type === "Begin") {
             setStatus("listening");
@@ -235,6 +247,7 @@ export function VoiceChatPanel({
               order,
               text: transcript,
               final: Boolean(msg.end_of_turn),
+              ...(Array.isArray(msg.words) ? { words: msg.words } : {}),
             });
             // Wait for an actual substantive transcription before treating this
             // as barge-in. SpeechStarted can also be caused by our own speaker;
@@ -283,19 +296,13 @@ export function VoiceChatPanel({
     }
   };
 
-  const stop = () => {
-    generationRef.current++;
-    if (retryTimerRef.current !== null) {
-      window.clearTimeout(retryTimerRef.current);
-      retryTimerRef.current = null;
-    }
-    stopRef.current?.();
+  const stop = useCallback(() => {
+    invalidateVoice();
     setStatus("idle");
     setCaption("");
     setWaitingForMore(false);
     setHeardCount(0);
-    stopSpeaking();
-  };
+  }, [invalidateVoice]);
 
   const previousSessionId = useRef(sessionId);
   useEffect(() => {
@@ -305,7 +312,7 @@ export function VoiceChatPanel({
     // invalidate any queued reconnection callback before it can send a remark.
     const timer = window.setTimeout(stop, 0);
     return () => window.clearTimeout(timer);
-  }, [sessionId]);
+  }, [sessionId, stop]);
 
   // Ending the conversation stops the microphone stream too.
   useEffect(() => {
@@ -314,7 +321,7 @@ export function VoiceChatPanel({
     // keep React state updates outside this effect's synchronous render path.
     const timer = window.setTimeout(stop, 0);
     return () => window.clearTimeout(timer);
-  }, [live]);
+  }, [live, stop]);
 
   // One-click voice: when the user came here via “语音开聊”, start listening.
   const autoStartedRef = useRef(false);

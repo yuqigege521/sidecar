@@ -19,11 +19,40 @@ export function joinTurnTexts(fragments: string[]): string {
   return fragments.map((text) => text.trim()).filter(Boolean).join(" ");
 }
 
+export type SpeechWord = { text: string; start: number; end: number; confidence: number };
+
 export type VoiceTurn = {
   order: number;
   text: string;
   final: boolean;
+  /** Provider word evidence, not a guessed duration or confidence. */
+  words?: SpeechWord[];
 };
+
+/** Connected short acknowledgements that still deserve a substantive answer. */
+export function isShortAcknowledgement(text: string): boolean {
+  const value = normalizeSpeech(text).replace(/\s+/g, "").toLowerCase();
+  return /^(是|是的|是的是的|对|对的|没错|是呢|好|好的|可以|okay|ok|yes|yeah)$/.test(value);
+}
+
+/**
+ * AssemblyAI's VAD detects speech, not semantic intent. A lone acknowledgement
+ * with weak word evidence may instead be a cough or other non-speech sound.
+ * Do not apply this to a partial or sentence continuation: genuine short
+ * answers, including "yes" and "是的", remain valid voice inputs.
+ */
+export function isLowEvidenceShortResponse(turn: VoiceTurn): boolean {
+  if (!turn.final || !isShortAcknowledgement(turn.text)) return false;
+  const words = turn.words ?? [];
+  if (words.length === 0 || words.some((word) =>
+    !Number.isFinite(word.confidence) || !Number.isFinite(word.start) ||
+    !Number.isFinite(word.end) || word.end <= word.start
+  )) return false;
+  if (words.reduce((sum, word) => sum + word.end - word.start, 0) >= 600) return false;
+  // Only this narrow, low-evidence case is dropped. Missing evidence falls back
+  // to the existing behaviour instead of silently rejecting real short replies.
+  return words.every((word) => word.confidence < 0.5);
+}
 
 export type TurnKind = "speech" | "filler" | "echo";
 
@@ -96,7 +125,7 @@ export class TurnAggregator {
       this.options.onIgnored?.("echo", this.pendingText);
       return "echo";
     }
-    if (isLoneFiller(text)) {
+    if (isLoneFiller(text) || isLowEvidenceShortResponse(turn)) {
       // An ordinary “嗯” must not interrupt playback or send a message by itself.
       // If it occurs while collecting a real sentence, leave that timer running.
       if (turn.final) this.finalized.add(turn.order);

@@ -86,7 +86,9 @@ export const regenerateLastReply = mutation({
     for (const remark of trailing) await ctx.db.delete("remarks", remark._id);
     await ctx.scheduler.runAfter(0, internal.ai.replyToUser, {
       sessionId: args.sessionId,
+      userMessageId: lastUser._id,
       text: lastUser.text,
+      recordUser: false,
     });
     return { text: lastUser.text, removed: trailing.length };
   },
