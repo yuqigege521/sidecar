@@ -1,0 +1,203 @@
+{
+  "version": 1,
+  "clips": [
+    {
+      "file": "/demo/exam-01-zh.wav",
+      "lang": "zh",
+      "speaker": "agent",
+      "voiceId": "aai-hongbin",
+      "text": "欢迎回来！我看了看时间，又想起你之前说过的科目三。考完了，感觉怎么样？",
+      "bytes": 395564,
+      "sha256": "f793599e28558307ea1a618b5c9105d57165c057930882deeba054dd7e071030"
+    },
+    {
+      "file": "/demo/exam-02-zh.wav",
+      "lang": "zh",
+      "speaker": "user",
+      "voiceId": "aai-selena",
+      "text": "顺利通过啦，就是灯光模拟的时候还有点紧张。",
+      "bytes": 222764,
+      "sha256": "bc386d874d395c2b962f65519939f08e0416b91d1fc0af5424167a9fdc3ee5a6"
+    },
+    {
+      "file": "/demo/exam-03-zh.wav",
+      "lang": "zh",
+      "speaker": "agent",
+      "voiceId": "aai-hongbin",
+      "text": "太好了，恭喜你！我记下：科目三通过了，灯光模拟还是有点让人紧张。下次练习前，我可以再陪你过一遍要点。",
+      "bytes": 476204,
+      "sha256": "a807a8cd16ebc975994c4cfd90c1bad574b0f5d12803c4ad80a2e7143b6b1f76"
+    },
+    {
+      "file": "/demo/exam-04-zh.wav",
+      "lang": "zh",
+      "speaker": "user",
+      "voiceId": "aai-selena",
+      "text": "好呀，那科目四一般怎么预约啊？",
+      "bytes": 165164,
+      "sha256": "d33d917909f95384caf73ef78505f87bc77dd55a1ea8b16c085fed8c15eaf84e"
+    },
+    {
+      "file": "/demo/exam-05-zh.wav",
+      "lang": "zh",
+      "speaker": "agent",
+      "voiceId": "aai-hongbin",
+      "text": "我帮你查了交通安全综合服务管理平台。不同城市的放号和场次会不一样，具体要看当地页面。我把官方入口放在这里了。紧张的话，也可以让我陪你过一遍灯光模拟。",
+      "bytes": 737324,
+      "sha256": "a5a14625213e63efd1df8248afac2178bbee672dd380a06ccb1e2ff5238e4e78"
+    },
+    {
+      "file": "/demo/exam-01-en.wav",
+      "lang": "en",
+      "speaker": "agent",
+      "voiceId": "aai-selena",
+      "text": "Welcome back! I checked the time and remembered the driving exam you mentioned. Now that it's over, how did it go?",
+      "bytes": 345644,
+      "sha256": "c879813762e69e5f7e018b0cba00e6e833997b548880284ecaab5e256ed07feb"
+    },
+    {
+      "file": "/demo/exam-02-en.wav",
+      "lang": "en",
+      "speaker": "user",
+      "voiceId": "aai-montgomery",
+      "text": "I passed! I was just a bit nervous during the lighting simulation.",
+      "bytes": 199724,
+      "sha256": "83364747382c5608d4404f0797b74a5c5da4efa2775bbbe50a5be6ab0b79a923"
+    },
+    {
+      "file": "/demo/exam-03-en.wav",
+      "lang": "en",
+      "speaker": "agent",
+      "voiceId": "aai-selena",
+      "text": "That's wonderful—congratulations! I'll remember that you passed the road test, and that the lighting exercise can still make you nervous. We can go over it together before your next practice.",
+      "bytes": 491564,
+      "sha256": "121d54182c1f82357bc0b8be043a6153b759e9cac2d3891bf1a00e8826b68933"
+    },
+    {
+      "file": "/demo/exam-04-en.wav",
+      "lang": "en",
+      "speaker": "user",
+      "voiceId": "aai-montgomery",
+      "text": "Great. How do I usually book the final written driving test?",
+      "bytes": 188204,
+      "sha256": "7fc3ab1858f2b3aae163cc90e3f21697f7f84314a59f86fce48c6183fa76a164"
+    },
+    {
+      "file": "/demo/exam-05-en.wav",
+      "lang": "en",
+      "speaker": "agent",
+      "voiceId": "aai-selena",
+      "text": "I checked the official traffic-services booking portal. Rules and appointment slots vary by city, so check the local page for your booking. I'll leave the official link here. If you'd like, we can also go through the lighting routine together.",
+      "bytes": 664364,
+      "sha256": "ba59aa656d258ffe238c37494d877868c3497def0da9995b54c3aff84066e493"
+    },
+    {
+      "file": "/demo/trip-01-zh.wav",
+      "lang": "zh",
+      "speaker": "agent",
+      "voiceId": "aai-hongbin",
+      "text": "你之前说想去故宫，明天终于要去了。要不要我先帮你查一下预约和入场安排，别到时候白跑一趟？",
+      "bytes": 403244,
+      "sha256": "c37b154eef1dc8310d804f0148e74f14a69caad1bde969dcd173c63a7880db22"
+    },
+    {
+      "file": "/demo/trip-02-zh.wav",
+      "lang": "zh",
+      "speaker": "user",
+      "voiceId": "aai-selena",
+      "text": "好呀，我想明天早点出门。帮我查查怎么预约吧。",
+      "bytes": 241964,
+      "sha256": "3e96102292235a828b918b0d543affa700ec3288ec328982922f5cd5defa146d"
+    },
+    {
+      "file": "/demo/trip-03-zh.wav",
+      "lang": "zh",
+      "speaker": "agent",
+      "voiceId": "aai-hongbin",
+      "text": "我查了故宫博物院官网的参观须知：故宫不售当日票，需要提前预约，实名参观。具体日期和规则还是以官网为准。我也记下你想早点出门了，安检和入场的时间也别忘算上。",
+      "bytes": 814124,
+      "sha256": "8be709781bf3eec28bab25a3233365ad27cd6a391f67d4861369f4e5aaca47db"
+    },
+    {
+      "file": "/demo/trip-01-en.wav",
+      "lang": "en",
+      "speaker": "agent",
+      "voiceId": "aai-selena",
+      "text": "You mentioned wanting to visit the Palace Museum, and you're finally going tomorrow. Shall I check the booking and entry arrangements first, so you don't make a wasted trip?",
+      "bytes": 445484,
+      "sha256": "5a86d4da2b624504df9be305518b072f57736fadd75586beca7b0a9253159cc7"
+    },
+    {
+      "file": "/demo/trip-02-en.wav",
+      "lang": "en",
+      "speaker": "user",
+      "voiceId": "aai-montgomery",
+      "text": "Yes, I'd like to head out early. Could you check how to reserve tickets?",
+      "bytes": 215084,
+      "sha256": "7ddf9a02531be5ea110186c30b863314e412b88b02e34f6b15c1f168becb30af"
+    },
+    {
+      "file": "/demo/trip-03-en.wav",
+      "lang": "en",
+      "speaker": "agent",
+      "voiceId": "aai-selena",
+      "text": "I checked the museum's official visitor guide. They don't sell same-day tickets; you reserve in advance and book under your name. Please use the official page for the latest dates and rules. I'll remember you want to leave early, too. Allow time for security and entry—no need to rush.",
+      "bytes": 821804,
+      "sha256": "35dd2982e68720cad19146990226d0315b7328fcaf16b6cf33d587070e8716ae"
+    },
+    {
+      "file": "/demo/quiet-01-zh.wav",
+      "lang": "zh",
+      "speaker": "agent",
+      "voiceId": "aai-hongbin",
+      "text": "欢迎回来。我记得你刚把科三考过了，也记得你不喜欢一直被追问。今天想聊两句，还是安静待一会儿？",
+      "bytes": 430124,
+      "sha256": "976e6df9bdd3900e34d98a6ae78a38ac254f57ebbe81aeb1f146a5322675e13d"
+    },
+    {
+      "file": "/demo/quiet-02-zh.wav",
+      "lang": "zh",
+      "speaker": "user",
+      "voiceId": "aai-selena",
+      "text": "今天有点累，不想一直被问。给我个轻松的小建议就行。",
+      "bytes": 241964,
+      "sha256": "0966c4e5a5f73ea7bfe185c31b41f574186cba30a634ab95fd8c615dce8089d4"
+    },
+    {
+      "file": "/demo/quiet-03-zh.wav",
+      "lang": "zh",
+      "speaker": "agent",
+      "voiceId": "aai-hongbin",
+      "text": "好，我记住了：你想安静的时候，我少问、少说。那就只说一句：都考过了，今晚就先好好歇一歇，明天的烦恼，留给明天。",
+      "bytes": 572204,
+      "sha256": "05dbd962e99ce97458ce609c4f149376722c7704efaa7b186e81dbb37ff00c77"
+    },
+    {
+      "file": "/demo/quiet-01-en.wav",
+      "lang": "en",
+      "speaker": "agent",
+      "voiceId": "aai-selena",
+      "text": "Welcome back. I remember you passed your driving exam, and that you don't like being asked questions all the time. Would you like a quick chat, or some quiet time today?",
+      "bytes": 449324,
+      "sha256": "35618bdeca937798f2ce74112ce2de231cdd599802138cfbdb8128948debe2aa"
+    },
+    {
+      "file": "/demo/quiet-02-en.wav",
+      "lang": "en",
+      "speaker": "user",
+      "voiceId": "aai-montgomery",
+      "text": "I'm a bit tired today and don't want lots of questions. Just a small, light suggestion for me would be lovely.",
+      "bytes": 337964,
+      "sha256": "82a2ddb7cbc2be80702ef0993674bc05be41b1f3478e43c2216f9be1f7b3c9ad"
+    },
+    {
+      "file": "/demo/quiet-03-en.wav",
+      "lang": "en",
+      "speaker": "agent",
+      "voiceId": "aai-selena",
+      "text": "Got it. I'll remember: when you want some quiet, I'll ask less and say less. So I'll say just one thing: you've passed, so take it easy tonight. Tomorrow's worries can wait for tomorrow.",
+      "bytes": 622124,
+      "sha256": "bae7f0afcbe1c677da1075e1120cfe30eb343287cdd81963c707c8db24a0c3e7"
+    }
+  ]
+}

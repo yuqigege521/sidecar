@@ -129,7 +129,7 @@ async function checkGate() {
     const zhText = await bodyText(page);
     check("html lang is zh-CN", (await page.evaluate(() => document.documentElement.lang)) === "zh-CN");
     check("gate shows the WorkOS sign-in", zhText.includes("使用 WorkOS 登录") || zhText.includes("先不登录"));
-    check("gate shows the demo", zhText.includes("它平时大概是这样陪你的"));
+    check("gate shows the prerecorded demo", zhText.includes("别只看介绍，听它怎么陪你"));
     check("language toggle present", (await page.evaluate(() =>
       [...document.querySelectorAll("button")].some((b) => (b.textContent || "").trim() === "EN"),
     )));
@@ -149,7 +149,7 @@ async function checkGate() {
     check("title is English", /companion|voice/i.test(enState.title), enState.title);
     check("preference stored", enState.stored === "en", String(enState.stored));
     check("gate copy is English", enText.includes("Sign in with WorkOS") && enText.includes("Try without an account"));
-    check("demo copy is English", enText.includes("What hanging out with it looks like"));
+    check("demo copy is English", enText.includes("Hear a conversation, not just a claim"));
     check(
       "English trial privacy wording remains explicit",
       enText.includes("processed by cloud AI"),

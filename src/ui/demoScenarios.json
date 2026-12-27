@@ -1,0 +1,133 @@
+[
+  {
+    "id": "exam",
+    "title": { "zh": "记忆 · 考完后的跟进", "en": "Memory · Following up on an exam" },
+    "summary": { "zh": "从考试近况聊起，再帮你找官方预约信息。", "en": "It remembers your exam, then points you to official booking information." },
+    "steps": [
+      {
+        "who": "agent",
+        "text": {
+          "zh": "欢迎回来！我看了看时间，又想起你之前说过的科目三。考完了，感觉怎么样？",
+          "en": "Welcome back! I checked the time and remembered the driving exam you mentioned. Now that it's over, how did it go?"
+        },
+        "tags": [
+          { "kind": "memory", "text": { "zh": "查看记忆：之前的科三考试", "en": "Recall: your earlier driving exam" } },
+          { "kind": "time", "text": { "zh": "查看当前时间：{now}", "en": "Checking the local time: {now}" } }
+        ]
+      },
+      {
+        "who": "user",
+        "text": {
+          "zh": "顺利通过啦，就是灯光模拟的时候还有点紧张。",
+          "en": "I passed! I was just a bit nervous during the lighting simulation."
+        }
+      },
+      {
+        "who": "agent",
+        "text": {
+          "zh": "太好了，恭喜你！我记下：科目三通过了，灯光模拟还是有点让人紧张。下次练习前，我可以再陪你过一遍要点。",
+          "en": "That's wonderful—congratulations! I'll remember that you passed the road test, and that the lighting exercise can still make you nervous. We can go over it together before your next practice."
+        },
+        "tags": [
+          { "kind": "memory", "text": { "zh": "示例新记忆：科三已通过；灯光模拟仍紧张", "en": "New demo memory: passed the test; still nervous about lights" } }
+        ]
+      },
+      {
+        "who": "user",
+        "text": {
+          "zh": "好呀，那科目四一般怎么预约啊？",
+          "en": "Great. How do I usually book the final written driving test?"
+        }
+      },
+      {
+        "who": "agent",
+        "text": {
+          "zh": "我帮你查了交通安全综合服务管理平台。不同城市的放号和场次会不一样，具体要看当地页面。我把官方入口放在这里了。紧张的话，也可以让我陪你过一遍灯光模拟。",
+          "en": "I checked the official traffic-services booking portal. Rules and appointment slots vary by city, so check the local page for your booking. I'll leave the official link here. If you'd like, we can also go through the lighting routine together."
+        },
+        "tags": [
+          { "kind": "search", "text": { "zh": "示例查询：科目四预约", "en": "Example search: booking the written test" } }
+        ],
+        "source": {
+          "label": { "zh": "公安部互联网交通安全综合服务管理平台", "en": "Official traffic services portal" },
+          "note": { "zh": "实际预约安排以你所在地的官方信息为准。", "en": "Booking details depend on your local official information." },
+          "url": "https://gab.122.gov.cn/"
+        }
+      }
+    ]
+  },
+  {
+    "id": "trip",
+    "title": { "zh": "搜索 · 出发前帮你想一步", "en": "Search · Helping before you head out" },
+    "summary": { "zh": "记住你的出行计划，也去查可靠的参观信息。", "en": "It remembers your plans and looks up reliable visitor information." },
+    "steps": [
+      {
+        "who": "agent",
+        "text": {
+          "zh": "你之前说想去故宫，明天终于要去了。要不要我先帮你查一下预约和入场安排，别到时候白跑一趟？",
+          "en": "You mentioned wanting to visit the Palace Museum, and you're finally going tomorrow. Shall I check the booking and entry arrangements first, so you don't make a wasted trip?"
+        },
+        "tags": [
+          { "kind": "memory", "text": { "zh": "查看记忆：你想去故宫", "en": "Recall: your plan to visit the Palace Museum" } }
+        ]
+      },
+      {
+        "who": "user",
+        "text": {
+          "zh": "好呀，我想明天早点出门。帮我查查怎么预约吧。",
+          "en": "Yes, I'd like to head out early. Could you check how to reserve tickets?"
+        }
+      },
+      {
+        "who": "agent",
+        "text": {
+          "zh": "我查了故宫博物院官网的参观须知：故宫不售当日票，需要提前预约，实名参观。具体日期和规则还是以官网为准。我也记下你想早点出门了，安检和入场的时间也别忘算上。",
+          "en": "I checked the museum's official visitor guide. They don't sell same-day tickets; you reserve in advance and book under your name. Please use the official page for the latest dates and rules. I'll remember you want to leave early, too. Allow time for security and entry—no need to rush."
+        },
+        "tags": [
+          { "kind": "search", "text": { "zh": "示例查询：故宫博物院参观须知", "en": "Example search: Palace Museum visitor guide" } },
+          { "kind": "memory", "text": { "zh": "示例新记忆：想早点出门", "en": "New demo memory: you want to leave early" } }
+        ],
+        "source": {
+          "label": { "zh": "故宫博物院 · 参观须知", "en": "Palace Museum · Official visitor guide" },
+          "note": { "zh": "提前预约与具体票务安排以官网为准。", "en": "Check the official page for current reservations and ticket arrangements." },
+          "url": "https://www.dpm.org.cn/singles_detail/259831.html"
+        }
+      }
+    ]
+  },
+  {
+    "id": "quiet",
+    "title": { "zh": "偏好 · 忙的时候少打扰", "en": "Preferences · Knowing when to give you space" },
+    "summary": { "zh": "不只记事情，也记住你希望被怎样陪着。", "en": "It remembers not only facts, but how you like to be accompanied." },
+    "steps": [
+      {
+        "who": "agent",
+        "text": {
+          "zh": "欢迎回来。我记得你刚把科三考过了，也记得你不喜欢一直被追问。今天想聊两句，还是安静待一会儿？",
+          "en": "Welcome back. I remember you passed your driving exam, and that you don't like being asked questions all the time. Would you like a quick chat, or some quiet time today?"
+        },
+        "tags": [
+          { "kind": "memory", "text": { "zh": "查看记忆：考试进展和聊天偏好", "en": "Recall: your exam and how you like to chat" } }
+        ]
+      },
+      {
+        "who": "user",
+        "text": {
+          "zh": "今天有点累，不想一直被问。给我个轻松的小建议就行。",
+          "en": "I'm a bit tired today and don't want lots of questions. Just a small, light suggestion for me would be lovely."
+        }
+      },
+      {
+        "who": "agent",
+        "text": {
+          "zh": "好，我记住了：你想安静的时候，我少问、少说。那就只说一句：都考过了，今晚就先好好歇一歇，明天的烦恼，留给明天。",
+          "en": "Got it. I'll remember: when you want some quiet, I'll ask less and say less. So I'll say just one thing: you've passed, so take it easy tonight. Tomorrow's worries can wait for tomorrow."
+        },
+        "tags": [
+          { "kind": "memory", "text": { "zh": "示例新偏好：想安静时，少问少说", "en": "New demo preference: less chatter when you want quiet" } }
+        ]
+      }
+    ]
+  }
+]

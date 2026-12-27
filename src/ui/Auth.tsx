@@ -22,7 +22,7 @@ import { workosDisplayName } from "../lib/workosAuth";
 export type Gate = React.ReactNode;
 
 /** Hero + orbs + feature chips shown while signed out. */
-export function GateHero({ children }: { children: React.ReactNode }) {
+export function GateHero({ children, onStart }: { children: React.ReactNode; onStart?: () => void }) {
   return (
     <div className="mx-auto flex min-h-[calc(100vh-4rem)] w-full max-w-3xl flex-col items-center justify-center px-4 py-14 text-center">
       <p className="eyebrow anim-fade">Voice companion · Build Break</p>
@@ -64,7 +64,7 @@ export function GateHero({ children }: { children: React.ReactNode }) {
         className="anim-rise mt-12 w-full max-w-2xl"
         style={{ animationDelay: "420ms" }}
       >
-        <DemoShowcase />
+        <DemoShowcase onStart={onStart} />
       </div>
       <p className="mt-6 text-[11px] text-[#9a958a]">
         {t("你的搭子会记住你聊过的事；「它记得的你」面板里可以随时删掉任何一条。")}
@@ -97,7 +97,7 @@ export function DeviceRoot() {
   const [error, setError] = useState<string | null>(null);
 
   const gate = (
-    <GateHero>
+    <GateHero onStart={() => document.getElementById("nickname")?.focus()}>
       <form
         className="anim-rise mt-12 flex w-full max-w-xl flex-col gap-2.5 sm:flex-row"
         style={{ animationDelay: "280ms" }}
@@ -241,7 +241,7 @@ export function WorkosRoot() {
     ) : undefined;
 
   const gate = (
-    <GateHero>
+    <GateHero onStart={() => void signIn()}>
       <div
         className="anim-rise mt-12 flex w-full max-w-xl flex-col items-center gap-3"
         style={{ animationDelay: "280ms" }}
