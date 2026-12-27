@@ -70,6 +70,19 @@ http.route({
   }),
 });
 
+// Public prerecorded demo clips and their generation manifest. Unlike
+// hashed build assets, these stable names must not be cached forever.
+http.route({
+  pathPrefix: "/demo/",
+  method: "GET",
+  handler: httpAction(async (ctx, request) => {
+    const pathname = new URL(request.url).pathname;
+    const publicAsset = pathname === "/demo/manifest.json" || /^\/demo\/[a-z0-9-]+\.wav$/.test(pathname);
+    if (!publicAsset) return new Response("Not found", { status: 404 });
+    return await serveFile(ctx, pathname, "public, max-age=3600");
+  }),
+});
+
 http.route({
   pathPrefix: "/assets/",
   method: "GET",
