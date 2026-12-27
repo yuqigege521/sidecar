@@ -12,25 +12,13 @@ Built for **Build Break** (https://buildbreak.sh) with **Convex**, **AssemblyAI*
 
 - App: https://outgoing-mouse-31.convex.site — the app opens straight from Convex HTTP actions.
 
-| Login | Landing | Session |
-| --- | --- | --- |
-| ![login](docs/screenshots/login.png) | ![landing](docs/screenshots/landing.png) | ![session](docs/screenshots/session.png) |
+## 界面与使用步骤
 
-| Mobile landing | Mobile session |
-| --- | --- |
-| ![mobile landing](docs/screenshots/mobile-landing.png) | ![mobile session](docs/screenshots/mobile-session.png) |
+- **登录与首页**：使用 WorkOS 登录，或选择“先不登录，试用一下”。首页可以直接选择语音或文字聊天。
+- **对话与画面**：语音会按句朗读。只有你主动选择屏幕或窗口共享、或让它看图时，它才会读取相应画面。
+- **记忆与管理**：支持中英文切换、查看记忆和对话记录。个人中心可查看自己的用量与设置，也能清除对话、截图和记忆。
 
-| Personal center · usage |
-| --- |
-| ![profile usage](docs/screenshots/profile-usage.png) |
-
-| Screenshot lightbox: independent top layer |
-| --- |
-| ![screenshot lightbox after another frame arrived](docs/screenshots/lightbox.png) |
-
-| English landing | English sign-in gate |
-| --- | --- |
-| ![landing en](docs/screenshots/landing-en.png) | ![gate en](docs/screenshots/gate-en.png) |
+本说明只使用文字介绍，不包含账号信息、用量截图或真实用户的屏幕画面。
 
 ## What it does
 
