@@ -27,6 +27,7 @@ const {
 const path = require("node:path");
 const { format: fillShell, shellStrings } = require("./shell-i18n.cjs");
 const { availableDisplays, displayInfo, focusPixels } = require("./displays.cjs");
+const { preferredSystemLanguages } = require("./locale.cjs");
 
 const DEV = process.argv.includes("--dev");
 const SMOKE = process.argv.includes("--smoke");
@@ -422,6 +423,10 @@ if (!gotLock) {
     ipcMain.on("sidecar:point", (_event, payload) => showPoint(payload));
     ipcMain.on("sidecar:unread", (_event, count) => setTrayUnread(count));
     ipcMain.on("sidecar:lang", (_event, lang) => setShellLang(lang));
+    // Read-only preference for first-run localization; no other OS settings are exposed.
+    ipcMain.on("sidecar:system-languages", (event) => {
+      event.returnValue = preferredSystemLanguages(app);
+    });
     createWindow();
     if (!SMOKE && !SMOKE_POINT) {
       createTray();

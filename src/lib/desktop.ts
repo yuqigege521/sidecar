@@ -23,6 +23,8 @@ export type DesktopBridge = {
   point?: (focus: FocusBox, text?: string, color?: string, displayId?: string) => void;
   /** Show the unread count in the tray tooltip (0 clears it). */
   setUnread?: (count: number) => void;
+  /** Read-only OS locale tags used for first-run language selection. */
+  getSystemLanguages?: () => readonly string[];
   /** Tell the shell the interface language ("zh" | "en"): tray + notifications follow. */
   setLang?: (lang: "zh" | "en") => void;
 };

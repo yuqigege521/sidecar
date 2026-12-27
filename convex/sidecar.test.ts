@@ -107,6 +107,28 @@ describe("users", () => {
     expect(user?.proactiveCadenceMinutes).toBe(45);
   });
 
+  it("uses an initial default language without overwriting existing choices", async () => {
+    const t = makeT();
+    const userId = await t.mutation(api.users.login, {
+      deviceId: "locale-new", nickname: "测试", lang: "en",
+    });
+    await t.mutation(api.users.login, { deviceId: "locale-new", nickname: "测试", lang: "zh" });
+    expect((await t.query(api.users.getByDevice, { deviceId: "locale-new" }))?.lang).toBe("en");
+    await t.mutation(api.users.setLang, { userId, lang: "zh" });
+    expect((await t.query(api.users.getByDevice, { deviceId: "locale-new" }))?.lang).toBe("zh");
+    const actor = t.withIdentity({ subject: "locale-workos", name: "Locale Tester" });
+    await actor.mutation(api.users.loginWithWorkos, { lang: "en" });
+    expect((await actor.query(api.users.me, {}))?.lang).toBe("en");
+    await actor.mutation(api.users.loginWithWorkos, { lang: "zh" });
+    expect((await actor.query(api.users.me, {}))?.lang).toBe("en");
+    const legacy = await t.run(async (ctx) => await ctx.db.insert("users", {
+      deviceId: "locale-legacy", nickname: "旧账号", proactiveEnabled: true,
+      proactiveCadenceMinutes: 45, createdAt: Date.now(), lastSeenAt: Date.now(),
+    }));
+    await t.mutation(api.users.login, { deviceId: "locale-legacy", nickname: "旧账号", lang: "zh" });
+    expect((await t.run(async (ctx) => await ctx.db.get("users", legacy)))?.lang).toBe("zh");
+  });
+
   it("login creates separate users for separate devices and defaults blank names", async () => {
     const t = makeT();
     const a = await makeUser(t, "dev-a", "A");

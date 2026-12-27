@@ -19,6 +19,8 @@ contextBridge.exposeInMainWorld("sidecarDesktop", {
   point: (focus, text, color, displayId) => ipcRenderer.send("sidecar:point", { focus, text, color, displayId }),
   /** Show the unread count in the tray tooltip (0 clears it). */
   setUnread: (count) => ipcRenderer.send("sidecar:unread", count),
+  /** Read-only OS language preferences used when the user has not chosen manually. */
+  getSystemLanguages: () => ipcRenderer.sendSync("sidecar:system-languages"),
   /** Tell the shell the interface language ("zh" | "en"): tray + notifications follow. */
   setLang: (lang) => ipcRenderer.send("sidecar:lang", lang),
 });

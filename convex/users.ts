@@ -33,6 +33,7 @@ export const login = mutation({
   args: {
     deviceId: v.string(),
     nickname: v.string(),
+    lang: v.optional(v.union(v.literal("zh"), v.literal("en"))),
     tzOffsetMinutes: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
@@ -50,6 +51,7 @@ export const login = mutation({
       await ctx.db.patch("users", existing._id, {
         nickname,
         lastSeenAt: now,
+        ...(existing.lang === undefined && args.lang ? { lang: args.lang } : {}),
         ...(tz !== undefined ? { tzOffsetMinutes: tz } : {}),
       });
       return existing._id;
@@ -59,6 +61,7 @@ export const login = mutation({
       nickname,
       proactiveEnabled: true,
       proactiveCadenceMinutes: 45,
+      ...(args.lang ? { lang: args.lang } : {}),
       ...(tz !== undefined ? { tzOffsetMinutes: tz } : {}),
       createdAt: now,
       lastSeenAt: now,
@@ -81,7 +84,11 @@ export const getByDevice = query({
  * client can never claim someone else's account. Returns the user's id.
  */
 export const loginWithWorkos = mutation({
-  args: { nickname: v.optional(v.string()), tzOffsetMinutes: v.optional(v.number()) },
+  args: {
+    nickname: v.optional(v.string()),
+    tzOffsetMinutes: v.optional(v.number()),
+    lang: v.optional(v.union(v.literal("zh"), v.literal("en"))),
+  },
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("请先登录");
@@ -99,8 +106,14 @@ export const loginWithWorkos = mutation({
         .trim()
         .slice(0, 24) || undefined;
     if (existing) {
-      const patch: { lastSeenAt: number; nickname?: string; tzOffsetMinutes?: number } = {
+      const patch: {
+        lastSeenAt: number;
+        nickname?: string;
+        tzOffsetMinutes?: number;
+        lang?: "zh" | "en";
+      } = {
         lastSeenAt: now,
+        ...(existing.lang === undefined && args.lang ? { lang: args.lang } : {}),
       };
       if (provided) patch.nickname = provided;
       // An account created before a name was known shows the placeholder
@@ -118,6 +131,7 @@ export const loginWithWorkos = mutation({
       nickname: provided || derived || "朋友",
       proactiveEnabled: true,
       proactiveCadenceMinutes: 45,
+      ...(args.lang ? { lang: args.lang } : {}),
       ...(tz !== undefined ? { tzOffsetMinutes: tz } : {}),
       createdAt: now,
       lastSeenAt: now,

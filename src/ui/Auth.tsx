@@ -6,7 +6,7 @@ import { useConvexAuth, useMutation, useQuery } from "convex/react";
 import { useAuth } from "@workos-inc/authkit-react";
 import { api } from "../../convex/_generated/api";
 import { type Doc } from "../../convex/_generated/dataModel";
-import { t } from "../lib/i18n";
+import { t, getLang } from "../lib/i18n";
 import { authCleanupUrl } from "../lib/authRedirect";
 import { FEATURES } from "./personas";
 import { OrbHero } from "./common";
@@ -112,6 +112,7 @@ export function DeviceRoot() {
               deviceId,
               nickname: nickname.trim() || t("朋友"),
               tzOffsetMinutes: new Date().getTimezoneOffset(),
+              lang: getLang(),
             });
           } catch (err) {
             setError(t("进入失败：{0}", errorMessage(err)));
@@ -179,6 +180,7 @@ export function WorkosRoot() {
         await loginWithWorkos({
           ...(suggestedName ? { nickname: suggestedName } : {}),
           tzOffsetMinutes: new Date().getTimezoneOffset(),
+          lang: getLang(),
         });
       } catch (error) {
         if (cancelled) return;

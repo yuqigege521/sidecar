@@ -4,6 +4,8 @@ import {
   LANGUAGE_STORAGE_KEY,
   langTag,
   loadLang,
+  loadPreferredLang,
+  languageFromTags,
   localizeServerError,
   translate,
 } from "./i18n";
@@ -49,6 +51,24 @@ describe("loadLang / langTag / LANGUAGES", () => {
     expect(loadLang(store("zh"))).toBe("zh");
     expect(loadLang(store("fr"))).toBe("zh");
     expect(loadLang(null)).toBe("zh");
+  });
+
+  it("selects an available interface language before the user chooses", () => {
+    expect(loadPreferredLang(store(null), ["en-GB"])).toBe("en");
+    expect(loadPreferredLang(store(null), ["zh-CN"])).toBe("zh");
+    expect(loadPreferredLang(store(null), ["zh-Hant-TW"])).toBe("zh");
+    expect(loadPreferredLang(store(null), ["fr-FR", "zh-HK"])).toBe("zh");
+    expect(loadPreferredLang(store(null), ["fr-FR"])).toBe("en");
+    expect(loadPreferredLang(store(null), ["fr-FR", "en-US", "zh"])).toBe("en");
+    expect(loadPreferredLang(null, [])).toBe("zh");
+  });
+
+  it("never overrides a saved language with browser or OS preferences", () => {
+    expect(loadPreferredLang(store("zh"), ["en-US"])).toBe("zh");
+    expect(loadPreferredLang(store("en"), ["zh-CN"])).toBe("en");
+    expect(loadPreferredLang(store("fr"), ["zh-CN"])).toBe("zh");
+    expect(languageFromTags(["ja-JP"])).toBe("en");
+    expect(languageFromTags([])).toBe("zh");
   });
 
   it("maps to BCP-47 tags", () => {

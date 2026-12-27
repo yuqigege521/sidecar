@@ -10,6 +10,8 @@
 
 export type Lang = "zh" | "en";
 
+import { getDesktopBridge } from "./desktop";
+
 export const LANGUAGE_STORAGE_KEY = "sidecar_lang";
 
 export const LANGUAGES: ReadonlyArray<{ id: Lang; label: string }> = [
@@ -406,7 +408,43 @@ export function loadLang(storage?: Pick<Storage, "getItem"> | null): Lang {
   }
 }
 
-let current: Lang = loadLang();
+export function languageFromTags(tags: readonly string[]): Lang {
+  for (const tag of tags) {
+    if (/^zh(?:$|[-_])/i.test(tag)) return "zh";
+    if (/^en(?:$|[-_])/i.test(tag)) return "en";
+  }
+  // No usable tags means there is no preference to detect; preserve the
+  // original Chinese fallback. A genuinely unsupported preference uses English.
+  return tags.length === 0 ? "zh" : "en";
+}
+
+function environmentLanguages(): readonly string[] {
+  try {
+    const languages = getDesktopBridge()?.getSystemLanguages?.();
+    if (languages && languages.length > 0) return languages;
+  } catch {
+    // The web fallback still works if the desktop bridge is unavailable.
+  }
+  if (typeof navigator === "undefined") return [];
+  return navigator.languages?.length ? navigator.languages : [navigator.language];
+}
+
+export function loadPreferredLang(
+  storage?: Pick<Storage, "getItem"> | null,
+  preferences?: readonly string[],
+): Lang {
+  try {
+    const store = storage ?? (typeof localStorage !== "undefined" ? localStorage : null);
+    const saved = store?.getItem(LANGUAGE_STORAGE_KEY);
+    // Only a manual choice can override the current browser/system preference.
+    if (saved === "en" || saved === "zh") return saved;
+  } catch {
+    // Storage being unavailable must not prevent detecting the environment.
+  }
+  return languageFromTags(preferences ?? environmentLanguages());
+}
+
+let current: Lang = loadPreferredLang();
 
 export function getLang(): Lang {
   return current;

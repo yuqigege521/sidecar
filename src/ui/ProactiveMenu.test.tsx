@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { type Doc } from "../../convex/_generated/dataModel";
 import { ProactiveMenu } from "./ProactiveMenu";
+import { setLang } from "../lib/i18n";
 
 const setAttention = vi.hoisted(() => vi.fn(async () => undefined));
 const stopSpeaking = vi.hoisted(() => vi.fn());
@@ -17,6 +18,7 @@ const user = {
 } as Doc<"users">;
 
 it("persists quiet mode and stops current speech without changing the old cadence", async () => {
+  setLang("zh");
   const container = document.createElement("div");
   document.body.appendChild(container);
   const root = createRoot(container);
@@ -29,4 +31,5 @@ it("persists quiet mode and stops current speech without changing the old cadenc
   expect(setAttention).toHaveBeenCalledWith({ userId: "owner", mode: "respond_only" });
   expect(stopSpeaking).toHaveBeenCalledOnce();
   await act(async () => root.unmount());
+  vi.restoreAllMocks();
 });

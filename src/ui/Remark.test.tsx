@@ -3,11 +3,13 @@ import { act, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RemarkShot } from "./Remark";
+import { setLang } from "../lib/i18n";
 
 let host: HTMLDivElement;
 let root: Root;
 
 beforeEach(() => {
+  setLang("zh");
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   host = document.createElement("div");
   document.body.appendChild(host);
