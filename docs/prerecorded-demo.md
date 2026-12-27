@@ -1,36 +1,76 @@
-## Prerecorded conversation demos
+# Prerecorded, automatic conversation demo
 
-The signed-out showcase uses three scripted, bilingual scenes to illustrate memory, time context, finding useful information, and adjusting how the companion speaks. Agent and example-user voices are distinct synthesized voices, not recordings or imitations of the visitor.
+## User experience
 
-### Interaction
+- An example chat opens when its area first enters the viewport.
+- Each prerecorded line finishes, then a short loading bar precedes the next
+  line. The simulated user also has a prerecorded voice: it is not input from
+  the visitor or a claim about a real microphone.
+- Successive lines and their memories/reference annotations remain in the chat.
+  Scrolling away does not restart the sequence. A fresh page load starts over;
+  no local/session-storage completion flag suppresses a subsequent visit.
+- Three explicit scenario choices remain available. Choosing one deliberately
+  replaces the current sequence and automatically plays that example.
+- Native audio completion drives each next line, not a guessed narration
+  duration. The intended transition is 1.1 s before a simulated user reply and
+  750 ms before another companion line. Network start-up and media duration may
+  add real latency.
+- The visitor can pause the current recording or the inter-line timer, continue,
+  and read the complete text without hearing anything. The feed scrolls inside
+  its own chat panel; it does not steal document focus or force page scrolling.
 
-- A deliberate click starts an opening; there is no page-load or scroll-triggered playback.
-- Each recording waits for the next deliberate click. The current line's completion event is bound to the active clip and checked against the selected scene/request, so a previous clip cannot advance a new scene.
-- Native audio controls, pause, scene selection, keyboard activation and individual line selection are supported. Exactly one active `<audio>` element is used.
-- Audio is `preload="none"`; the page requests audio only when playback is requested. An unavailable recording has a complete transcript fallback.
-- Completing a scene offers a sign-in/nickname-trial handoff and explicit instructions for the real microphone experience. The demo itself never opens a microphone.
-- English and Chinese each use real, prerecorded WAV files in the corresponding language.
+## Speech and honesty
 
-### Scripted, not live activity
+Audio was generated through the app's AssemblyAI-compatible TTS route and saved
+as 22 checked-in WAV files with a hash manifest. The generation script requires
+an explicitly supplied provider deployment key, does not receive a visitor
+identity, and skips files whose recorded text hash already matches. It is a
+reproducible authoring step, not a per-visitor or per-scroll model call.
 
-Memory and search badges describe the scripted example. They are not reads or writes to the visitor's account memory, and not live model or search requests. Visitor time is rendered locally for the time badge; it does not synthesize new recordings or claim to be someone's actual remembered appointment.
+The demo reads only the public WAVs and locale/local clock. It performs no real
+memory lookup, live model, per-visitor TTS or live search. The search/legal
+notice reference links are real, but an example search tag does not claim that
+clicking play performed a live query. Images and described memories are scripted.
 
-The demo's official reference links are:
+The local static page loads no sound eagerly and requests no microphone. An
+initial intersection attempts audible playback; browser autoplay policy can
+reject it because scrolling is not guaranteed to grant sound permission. If so,
+a visible one-time **enable sound and auto-play** action avoids pretending that
+a silent blocked request played. That single explicit gesture continues the
+whole sequence instead of requiring a click on every sentence.
 
-- Official traffic services portal: <https://gab.122.gov.cn/>. Booking availability, releases and arrangements depend on local official information; no specific schedule is claimed.
-- Palace Museum visitor guide: <https://www.dpm.org.cn/singles_detail/259831.html>. The script describes advance reservations and directs visitors to the official page for current arrangements.
+If a recording genuinely fails, the text stays available and the UI says the
+audio failed before continuing with the text rather than claiming playback.
+The text transcript is available independently as well. Reduced-motion styles
+remove card/message entrance motion and replace the timed loading animation
+with a static indicator; this visual preference does not silently disable audio.
 
-### Audio assets and publishing
+## Local reproduction and verification
 
-`public/demo/` contains 22 valid RIFF/WAVE files (11 per language), plus a SHA-256 generation manifest. `scripts/generate-demo-audio.mjs` generates missing files through the existing admin-scoped demonstration TTS path and checks their format, size and digest. It is an explicit build/maintenance operation, not a page-load request. Existing valid files are reused.
+- `node scripts/generate-demo-audio.mjs` regenerates authoring assets only when
+  explicitly supplied a TTS deployment key. Do not run this in production on
+  each user visit.
+- `public/demo/manifest.json` maps the source lines, file names and SHA-256
+  audio digests. `node scripts/verify-demo-assets.cjs https://outgoing-mouse-31.convex.site/`
+  checks MIME types and hashes on the published assets.
+- `npm run e2e:audio-demo` starts a local server, scrolls the demo into view in
+  Chrome and checks real media progress before each subsequent line is reached.
+  A **page-only playback-policy adapter** forces an initial permission rejection;
+  a real button click then delegates to native playback. This does not fake
+  media-ended events or prove that every browser allows audible autoplay after
+  a scroll. `--live` runs the same flow on the original public deployment.
+  The final handoff follows the actual local nickname or existing external
+  sign-in route; no credential is copied or bypassed.
+- `DemoShowcase.test.tsx` mocks the Media API and IntersectionObserver at the
+  boundary to test the sequence, pause/resume timers, explicit sound unlock,
+  scenario choice, empty-to-full visible lines, audio failure and cancellation
+  on unmount. These are controls tests, not a substitute for real WAV playback.
+- Inspect the resulting desktop/mobile images. The mobile check loads again at
+  the new viewport rather than using a potentially stale resized render.
 
-`npm run publish-site` uploads static assets recursively and serves them with `audio/wav`, through the existing Convex Site. `convex/http.ts` explicitly exposes only `/demo/manifest.json` and lowercase `.wav` names below `/demo/`; this public-file route uses `pathPrefix`, matching the existing asset route. No new deployment, model worker, media table or public mutation is introduced.
-
-### Verification
-
-- `npx vitest run --project frontend src/ui/demoModel.test.ts src/ui/DemoShowcase.test.tsx` checks scene/audio metadata, explicit gestures, the no-auto-continue interaction, completed-scene handoff and transcript fallback (media APIs mocked only in these component tests).
-- `node e2e/audio-demo.cjs` uses the installed Chrome to inspect actual recordings, step progression, pause/scene switching, keyboard control, microphone non-use and the mobile layout. It is not a mocked-playback substitute. Use `node e2e/audio-demo.cjs --live` to exercise the deployed site; the original `--url` option belongs to the separate `e2e/run.cjs` page regression.
-- `node scripts/verify-demo-assets.cjs <url>` verifies served bytes, `audio/wav` MIME types and manifest hashes for all 22 clips. Give it a running local-server origin or the deployed site origin.
-- Full lint, typecheck and production-build checks include the localized scenario metadata and component tests.
-
-Browser checks do not use real visitor screens, microphones or account memories. WAV headers, durations and browser decoding/progress are not evidence that a human evaluated the voices through physical speakers/headphones.
+The validated implementation is deployed at https://outgoing-mouse-31.convex.site/.
+Automatic playback, mobile visibility, inherited gate/language flows and all
+22 published audio hashes have been checked live. The original browser suite
+now uses `e2e/.out/browser` for its isolated temporary output, rather than
+deleting the audio demo's screenshot directory. Passing CI is verified separately
+for each actual commit.

@@ -42,8 +42,12 @@ export function demoTime(lang: Lang, now = new Date()): string {
 }
 
 /** Raw copy stays out of HTML; text placeholders are replaced locally. */
-export function demoText(text: string, lang: Lang): string {
-  return text.replace(/\{now\}/g, demoTime(lang));
+export function demoGapMs(nextSpeaker: DemoStep["who"]): number {
+  return nextSpeaker === "user" ? 1100 : 750;
+}
+
+export function demoText(text: string, lang: Lang, now?: Date): string {
+  return text.replace(/\{now\}/g, demoTime(lang, now));
 }
 
 export function agentLabel(lang: Lang = getLang()): string {

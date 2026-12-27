@@ -280,7 +280,7 @@ export function Landing({
         ))}
       </ul>
 
-      <div className="anim-rise mt-16" style={{ animationDelay: "250ms" }}>
+      <div className="mt-16">
         <DemoShowcase />
       </div>
 

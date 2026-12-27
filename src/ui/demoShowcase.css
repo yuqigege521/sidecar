@@ -1,0 +1,32 @@
+/* Motion is presentation only; playback preserves real media duration. */
+.demo-chat {
+  animation: demo-chat-reveal 360ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes demo-chat-reveal {
+  from { opacity: 0; transform: translateY(16px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+[data-demo-message] {
+  animation: demo-message-reveal 240ms ease-out both;
+}
+
+@keyframes demo-message-reveal {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+[data-demo-loading] { width: 0; }
+.demo-gap-user { animation: demo-gap-fill 1100ms linear forwards; }
+.demo-gap-agent { animation: demo-gap-fill 750ms linear forwards; }
+
+@keyframes demo-gap-fill {
+  from { width: 0; }
+  to { width: 100%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .demo-chat, [data-demo-message], [data-demo-loading] { animation: none; }
+  [data-demo-loading] { width: 100%; }
+}

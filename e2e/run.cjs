@@ -12,7 +12,8 @@
 // Options:
 //   --url <url>       gate URL to test (default https://outgoing-mouse-31.convex.site/)
 //   --device          also run the local device-mode flow
-//   --keep            keep the screenshots in e2e/.out (default: deleted)
+//   --keep            keep this suite's screenshots in e2e/.out/browser
+//                     (default: delete only this suite's directory)
 //   --headed          show the browser window (debugging)
 
 const fs = require("node:fs");
@@ -21,7 +22,7 @@ const { spawn } = require("node:child_process");
 const puppeteer = require("puppeteer-core");
 
 const ROOT = path.resolve(__dirname, "..");
-const OUT_DIR = path.join(__dirname, ".out");
+const OUT_DIR = path.join(__dirname, ".out", "browser");
 const LIVE_URL = "https://outgoing-mouse-31.convex.site/";
 const DEV_URL = "http://127.0.0.1:5173/";
 const args = process.argv.slice(2);
@@ -129,7 +130,7 @@ async function checkGate() {
     const zhText = await bodyText(page);
     check("html lang is zh-CN", (await page.evaluate(() => document.documentElement.lang)) === "zh-CN");
     check("gate shows the WorkOS sign-in", zhText.includes("使用 WorkOS 登录") || zhText.includes("先不登录"));
-    check("gate shows the prerecorded demo", zhText.includes("别只看介绍，听它怎么陪你"));
+    check("gate shows the prerecorded demo", zhText.includes("往下滑，看它和你说几句"));
     check("language toggle present", (await page.evaluate(() =>
       [...document.querySelectorAll("button")].some((b) => (b.textContent || "").trim() === "EN"),
     )));
@@ -149,7 +150,7 @@ async function checkGate() {
     check("title is English", /companion|voice/i.test(enState.title), enState.title);
     check("preference stored", enState.stored === "en", String(enState.stored));
     check("gate copy is English", enText.includes("Sign in with WorkOS") && enText.includes("Try without an account"));
-    check("demo copy is English", enText.includes("Hear a conversation, not just a claim"));
+    check("demo copy is English", enText.includes("Scroll down. Watch a friendship unfold"));
     check(
       "English trial privacy wording remains explicit",
       enText.includes("processed by cloud AI"),

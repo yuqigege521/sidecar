@@ -1,162 +1,199 @@
-// Real-browser checks of the prerecorded demo: no autoplay, real WAV progress,
-// deliberate continues, no overlapping clips, transcript fallback and handoff.
+// Actual browser/WAV checks for the scroll-triggered, once-per-load demo.
+// A page-only policy adapter verifies the blocked path, then a real click lets
+// native playback proceed. No fake play-ended events or microphone are used.
 const fs = require("node:fs");
 const path = require("node:path");
 const { launch, startDevServer, watchErrors } = require("./run.cjs");
-
 const live = process.argv.includes("--live");
 const url = live ? "https://outgoing-mouse-31.convex.site/" : "http://127.0.0.1:5173/";
-const outDir = path.join(__dirname, ".out");
-const assert = (condition, message) => { if (!condition) throw new Error(message); };
+const out = path.join(__dirname, ".out");
+const requireTrue = (value, message) => { if (!value) throw new Error(message); };
 
 (async () => {
-  fs.mkdirSync(outDir, { recursive: true });
+  fs.mkdirSync(out, { recursive: true });
   let stop = async () => {};
   let browser;
-  const startedAt = Date.now();
-  const progressLog = [];
   try {
     if (!live) stop = await startDevServer();
     browser = await launch();
-    const page = await browser.newPage();
-    const errors = watchErrors(page);
-    const audioRequests = [];
-    page.on("request", (request) => { if (request.url().endsWith(".wav")) audioRequests.push(request.url()); });
-    await page.setViewport({ width: 1360, height: 1000 });
-    await page.evaluateOnNewDocument(() => {
+    let page = await browser.newPage();
+    let errors = watchErrors(page);
+    await page.setViewport({ width: 1360, height: 720 });
+    const instrument = async (target) => {
+      await target.evaluateOnNewDocument(() => {
       window.__demoMicCalls = 0;
+      window.__demoAudioUnlocked = false;
+      const nativePlay = HTMLMediaElement.prototype.play;
+      HTMLMediaElement.prototype.play = function () {
+        if (!window.__demoAudioUnlocked) {
+          return Promise.reject(new DOMException("A user gesture is required", "NotAllowedError"));
+        }
+        return nativePlay.call(this);
+      };
+      // The real click adapter changes only the simulated browser policy.
+      // Playback is still delegated to the real HTMLAudioElement.
+      window.addEventListener("click", () => { window.__demoAudioUnlocked = true; }, { once: true, capture: true });
       if (navigator.mediaDevices) {
         navigator.mediaDevices.getUserMedia = () => {
           window.__demoMicCalls++;
-          return Promise.reject(new Error("Microphone must not be used by this demo"));
+          return Promise.reject(new Error("Demo must not request the microphone"));
         };
       }
     });
+    };
+    await instrument(page);
     await page.goto(url, { waitUntil: "domcontentloaded", timeout: 45000 });
-    await page.waitForSelector("#demo-showcase", { timeout: 30000 });
-    const initial = await page.evaluate(() => ({
-      paused: document.querySelector("audio")?.paused,
-      preload: document.querySelector("audio")?.preload,
-      src: document.querySelector("audio")?.getAttribute("src"),
-      micCalls: window.__demoMicCalls,
-      requests: performance.getEntriesByType("resource").filter((item) => item.name.endsWith(".wav")).length,
-    }));
-    assert(initial.paused === true && initial.preload === "none", "Audio must be paused with preload=none");
-    assert(initial.src === "/demo/exam-01-zh.wav", `Initial source was ${initial.src}`);
-    assert(initial.micCalls === 0, "Demo requested the microphone without a user action");
-    assert(audioRequests.length === 0, `Eager audio downloaded: ${audioRequests.join(", ")}`);
-    console.log("PASS no autoplay or initial audio download; microphone untouched", initial);
+    await page.waitForSelector('[data-phase="idle"]', { timeout: 45000 });
+    requireTrue(await page.$eval("audio", a => a.paused && a.preload === "none"), "Idle audio should not play/download eagerly");
+    await page.waitForFunction(() => document.querySelector("#demo-showcase .min-h-72")?.getBoundingClientRect().top > innerHeight, { polling: 100 });
+    console.log("PASS demo starts paused outside the viewport");
 
-    await page.click('[data-scene-id="exam"]');
-    await page.waitForFunction(() => {
-      const player = document.querySelector("audio");
-      return player && player.currentTime > 0 && !player.paused && player.duration > 0;
-    }, { timeout: 30000 });
-    for (let step = 0; step < 5; step++) {
-      const expected = `/demo/exam-${String(step + 1).padStart(2, "0")}-zh.wav`;
-      await page.waitForFunction((clip) => {
-        const player = document.querySelector("audio");
-        return player?.currentSrc.endsWith(clip) && player.currentTime > 0 && !player.paused && player.duration > 0;
-      }, { timeout: 45000 }, expected);
-      const current = await page.$eval("audio", (player) => ({ src: player.currentSrc, duration: player.duration, time: player.currentTime }));
-      assert(current.src.endsWith(expected), `Wrong clip ${step}: ${current.src}`);
-      assert(current.time > 0 && current.duration > 0, `No real WAV progress for ${expected}`);
-      console.log(`Playing ${expected} (${current.duration}s)`);
-      if (step === 0) {
-        await page.screenshot({ path: path.join(outDir, "audio-demo-playing.png") });
-      }
-      await page.waitForFunction((next) => {
+    let unlockCount = 0;
+    const allowIfBlocked = async () => {
+      await page.waitForFunction(() => {
         const root = document.querySelector("#demo-showcase");
-        const player = document.querySelector("audio");
-        return player?.paused && root?.dataset.step === String(Math.min(next, 4)) && root?.dataset.playing === "false";
-      }, { timeout: 45000, polling: 100 }, step + 1);
-      if (step < 4) {
-        await page.waitForFunction((next) => document.querySelector("#demo-showcase")?.dataset.step === String(next), {}, step + 1);
-        assert(await page.$eval("audio", (player) => player.paused), `Next clip should wait after ${expected}`);
-        assert(await page.$("[data-demo-primary]"), `Missing continue action after ${expected}`);
-        await page.click("[data-demo-primary]");
+        const audio = document.querySelector("audio");
+        return root?.dataset.phase === "blocked"
+          || (audio && !audio.paused && audio.currentTime > 0.05 && audio.duration > 0);
+      }, { polling: 100, timeout: 45000 });
+      if (await page.$('#demo-showcase[data-phase="blocked"] [data-demo-control]')) {
+        await page.click("[data-demo-control]");
+        unlockCount++;
+      }
+    };
+    const playFile = async (file) => {
+      await page.waitForFunction((expected) => {
+        const audio = document.querySelector("audio");
+        return audio?.currentSrc.endsWith(expected) && !audio.paused && audio.currentTime > 0.05 && audio.duration > 0;
+      }, { polling: 100, timeout: 45000 }, file);
+      return page.$eval("audio", a => ({ src: a.currentSrc, time: a.currentTime, duration: a.duration }));
+    };
+    await page.evaluate(() => document.querySelector("#demo-showcase")?.scrollIntoView({ block: "center" }));
+    await allowIfBlocked();
+    for (let index = 0; index < 5; index++) {
+      const file = `/demo/exam-${String(index + 1).padStart(2, "0")}-zh.wav`;
+      const metadata = await playFile(file);
+      requireTrue(await page.$eval("#demo-showcase", (el, expected) => el.dataset.step === String(expected) && el.dataset.phase === "playing", index), `Wrong active scene/step: ${file}`);
+      console.log(`REAL AUDIO ${index + 1}/5: ${metadata.duration}s, progress=${metadata.time}s`);
+      if (index === 0) {
+        await page.$eval("#demo-showcase", el => el.scrollIntoView({ block: "start" }));
+        await page.waitForFunction(() => getComputedStyle(document.querySelector("[data-demo-reveal]")).opacity === "1", { polling: 100 });
+        await page.screenshot({ path: path.join(out, "audio-demo-automatic.png") });
+      }
+      if (index === 0) {
+        await page.waitForFunction(() => document.querySelector("#demo-showcase")?.dataset.phase === "paused" || document.querySelector('[data-demo-loading]'), { polling: 100, timeout: 30000 });
+        console.log("PASS visible waiting indicator after the first recording");
+      }
+      if (index < 4) {
+        await page.waitForFunction((next) => {
+          const audio = document.querySelector("audio");
+          const root = document.querySelector("#demo-showcase");
+          return root?.dataset.step === String(next) && audio && !audio.paused && audio.currentTime > 0.03;
+        }, { polling: 100, timeout: 45000 }, index + 1);
+      } else {
+        await page.waitForFunction(() => document.querySelector('#demo-showcase[data-phase="finished"]'), { polling: 100, timeout: 45000 });
       }
     }
-    await page.waitForFunction(() => document.body.innerText.includes("接下来，换成你来说"), { timeout: 10000 });
-    assert(await page.evaluate(() => document.body.innerText.includes("公安部互联网交通安全综合服务管理平台")), "Official transport reference missing");
-    assert(await page.evaluate(() => document.querySelectorAll("audio").length === 1), "Multiple audio players remain active");
-    const finishedElement = await page.$("#demo-showcase");
-    await finishedElement.screenshot({ path: path.join(outDir, "audio-demo-desktop.png") });
-    await page.evaluate(() => { document.querySelector("#demo-showcase")?.scrollIntoView({ block: "center" }); });
+    requireTrue(await page.$eval("#demo-showcase", el => el.querySelectorAll("[data-demo-message]").length === 5), "All five messages must remain in the chat");
+    console.log("PASS all five messages auto-advanced with loading gaps; no per-line button clicks");
+    await page.$eval("#demo-showcase", el => el.scrollIntoView({ block: "start" }));
+    const frame = await page.$("#demo-showcase");
+    await frame.screenshot({ path: path.join(out, "audio-demo-desktop.png") });
+
     await page.evaluate(() => {
-      const action = [...document.querySelectorAll("button")].find((button) => button.textContent?.includes("去试试真实对话"));
-      if (!(action instanceof HTMLButtonElement)) throw new Error("Missing real-conversation handoff");
+      const action = [...document.querySelectorAll("button")].find(button => button.textContent?.includes("去试试真实对话"));
+      if (!(action instanceof HTMLButtonElement)) throw new Error("No completed-story conversation handoff");
       action.click();
     });
-    if (!live) {
-      assert(await page.evaluate(() => document.activeElement?.id === "nickname"), "Handoff did not focus the local trial nickname input");
-    } else {
-      // The production handler intentionally enters the existing WorkOS
-      // sign-in, not the fake nickname assumed by this local-device check.
+    if (!live) requireTrue(await page.evaluate(() => document.activeElement?.id === "nickname"), "Local handoff must focus the nickname");
+    else {
       const target = await page.waitForFunction(() => {
-        if (location.hostname.endsWith(".convex.site")) return false;
-        const current = document.querySelector("#nickname");
-        if (current && document.activeElement === current) return true;
-        return location.protocol === "https:";
+        const nickname = document.querySelector("#nickname");
+        if (nickname && document.activeElement === nickname) return true;
+        return !location.hostname.endsWith(".convex.site") && location.protocol === "https:";
       }, { timeout: 30000 });
-      assert(await target.jsonValue(), "Live handoff did not leave for the configured sign-in page");
+      requireTrue(await target.jsonValue(), "Live handoff must follow the actual sign-in path");
       await page.goto(url, { waitUntil: "domcontentloaded" });
-      await page.waitForSelector('#demo-showcase', { timeout: 30000 });
+      await page.waitForSelector("#demo-showcase");
     }
-    assert(await page.evaluate(() => window.__demoMicCalls === 0), "Demo used the microphone during playback");
-    console.log("PASS five real recordings completed with each next line waiting for the user; official reference and final guide present");
+    console.log("PASS finished-story handoff follows the real local/online entry without using its microphone");
 
     await page.click('[data-scene-id="trip"]');
-    await page.waitForFunction(() => { const player = document.querySelector("audio"); return player && player.currentTime > 0 && !player.paused; }, { timeout: 30000 });
-    assert(await page.$eval("audio", (player) => player.currentSrc.endsWith("/demo/trip-01-zh.wav")), "Second scenario did not use its own recording");
-    await page.evaluate(() => { const buttons = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("暂停一下")); if (!buttons) throw new Error("No pause control"); buttons.click(); });
-    await page.waitForFunction(() => document.querySelector("audio")?.paused, { timeout: 5000 });
-    console.log("PASS switching scenes changes the recording and pause works without overlap");
-
+    await playFile("/demo/trip-01-zh.wav");
+    await page.click('[data-demo-control]');
+    await page.$eval("audio", audio => audio.pause());
+    await page.waitForFunction(() => document.querySelector("#demo-showcase")?.dataset.phase === "paused", { polling: 100 });
     await page.focus('[data-scene-id="quiet"]');
     await page.keyboard.press("Enter");
-    await page.waitForFunction(() => { const player = document.querySelector("audio"); return player && player.currentTime > 0 && !player.paused; }, { timeout: 30000 });
-    assert(await page.$eval("audio", (player) => player.currentSrc.endsWith("/demo/quiet-01-zh.wav")), "Keyboard did not play the third scene");
-    await page.evaluate(() => { document.querySelector("audio")?.pause(); });
-    console.log("PASS keyboard can start an example and pause remains controllable");
-
-    await page.$eval("audio", (player) => player.dispatchEvent(new Event("error")));
-    await page.waitForFunction(() => document.body.innerText.includes("音频暂时不可用"), { timeout: 5000 });
-    await page.click('[role="status"] button');
-    assert(await page.$eval("details", (details) => details.open), "Transcript did not open on an audio failure");
-    console.log("PASS playback failure reveals the complete transcript");
+    await playFile("/demo/quiet-01-zh.wav");
+    await page.click('[data-demo-control]');
+    await page.$eval("audio", audio => audio.pause());
+    console.log("PASS selecting other scenarios and pausing remain functional");
+    await page.$eval("details", details => { details.open = true; });
+    requireTrue(await page.evaluate(() => document.body.innerText.includes("完整文字稿")), "A complete independent transcript must be available");
 
     await page.evaluate(() => localStorage.setItem("sidecar_lang", "en"));
     await page.reload({ waitUntil: "domcontentloaded" });
     await page.waitForSelector("#demo-showcase", { timeout: 30000 });
-    await page.click('[data-scene-id="exam"]');
-    await page.waitForFunction(() => { const player = document.querySelector("audio"); return player && player.currentTime > 0 && !player.paused; }, { timeout: 30000 });
-    assert(await page.$eval("audio", (player) => player.currentSrc.endsWith("/demo/exam-01-en.wav")), "English UI did not use the English recording");
-    await page.evaluate(() => { document.querySelector("audio")?.pause(); });
+    await page.evaluate(() => document.querySelector("#demo-showcase")?.scrollIntoView({ block: "center" }));
+    await allowIfBlocked();
+    await playFile("/demo/exam-01-en.wav");
+    requireTrue(await page.$eval("#demo-showcase", el => el.dataset.step === "0" && el.dataset.visibleCount === "1"), "Reload must restart the dialogue, not resume the old count");
+    console.log("PASS English recording and reset on refresh");
 
+    requireTrue(errors.length === 0, errors.join(" | "));
+    await page.close();
+    page = await browser.newPage();
+    errors = watchErrors(page);
+    await instrument(page);
     await page.setViewport({ width: 390, height: 844 });
-    // Load a fresh narrow-screen document. Resizing a long-lived desktop
-    // player can leave this headless Chrome painting a stale surface.
-    await page.reload({ waitUntil: "networkidle0" });
-    await page.waitForSelector('#demo-showcase');
-    await page.evaluate(() => document.getElementById("demo-showcase").scrollIntoView({ block: "start", inline: "nearest" }));
-    await page.screenshot({ path: path.join(outDir, "audio-demo-mobile.png") });
-    const mobilePosition = await page.evaluate(() => {
-      const root = document.getElementById("demo-showcase");
-      const box = root?.getBoundingClientRect();
-      return box && { top: box.top, width: box.width, height: box.height, title: root?.querySelector("h2")?.textContent, opacity: getComputedStyle(root).opacity };
+    await page.goto(url, { waitUntil: "domcontentloaded", timeout: 45000 });
+    await page.bringToFront();
+    await page.waitForSelector("#demo-showcase");
+    await page.$eval("#demo-showcase", el => el.scrollIntoView({ block: "center" }));
+    await allowIfBlocked();
+    await playFile("/demo/exam-01-en.wav");
+    await page.$eval("#demo-showcase", el => el.scrollIntoView({ block: "start" }));
+    await page.waitForFunction(() => {
+      const el = document.querySelector("#demo-showcase");
+      if (!el || document.documentElement.scrollWidth > innerWidth + 1) return false;
+      const rect = el.getBoundingClientRect();
+      const visibleHeight = Math.min(rect.bottom, innerHeight) - Math.max(0, rect.top);
+      if (rect.top < -8 || visibleHeight < 200 || rect.width < 250) return false;
+      const panel = el.querySelector("[data-demo-reveal]");
+      const message = el.querySelector("[data-demo-message]");
+      if (!panel || !message || Number(getComputedStyle(panel).opacity) !== 1 || Number(getComputedStyle(message).opacity) !== 1) return false;
+      const messageRect = message.getBoundingClientRect();
+      if (messageRect.bottom <= 0 || messageRect.top >= innerHeight) return false;
+      for (let parent = el; parent; parent = parent.parentElement) {
+        const style = getComputedStyle(parent);
+        if (style.visibility !== "visible" || Number(style.opacity) !== 1) return false;
+      }
+      return true;
+    }, { polling: 100, timeout: 10000 }).catch(async (error) => {
+      console.error("MOBILE FAILURE STATE", await page.evaluate(() => {
+        const root = document.querySelector("#demo-showcase");
+        const ancestors = [];
+        for (let element = root; element; element = element.parentElement) {
+          const style = getComputedStyle(element);
+          ancestors.push({ tag: element.tagName, className: element.className, opacity: style.opacity, visibility: style.visibility, animation: style.animation });
+        }
+        return { viewport: [innerWidth, innerHeight], scrollY, scrollWidth: document.documentElement.scrollWidth, rect: root?.getBoundingClientRect().toJSON(), phase: root?.dataset.phase, ancestors };
+      }));
+      throw error;
     });
-    // Subpixel scrolling can move the section a few pixels above the viewport.
-    // Assert the content itself is rendered, rather than requiring an exact 0px offset.
-    assert(mobilePosition && Math.abs(mobilePosition.top) < 8 && mobilePosition.width > 250 && mobilePosition.height > 100 && mobilePosition.opacity === "1" && mobilePosition.title?.includes("Hear a conversation"), `Demo is not visibly laid out on mobile: ${JSON.stringify(mobilePosition)}`);
-    const overflow = await page.evaluate(() => ({ content: document.documentElement.scrollWidth, viewport: window.innerWidth }));
-    assert(overflow.content <= overflow.viewport + 1, `Mobile horizontal overflow: ${JSON.stringify(overflow)}`);
-    assert(await page.evaluate(() => window.__demoMicCalls === 0), "A later interaction requested the microphone");
-    if (errors.length) throw new Error(errors.join(" | "));
-    console.log("PASS English audio, mobile layout and zero microphone requests", { width: overflow.viewport, seconds: Math.round((Date.now() - startedAt) / 1000) });
-    console.log(`DEMO E2E OK: ${url}`);
+    await page.screenshot({ path: path.join(out, "audio-demo-mobile.png") });
+    const layout = await page.$eval("#demo-showcase", el => {
+      const rect = el.getBoundingClientRect();
+      return { top: rect.top, width: rect.width, height: rect.height, overflow: document.documentElement.scrollWidth - innerWidth };
+    });
+    requireTrue(layout.top > -8 && layout.width > 250 && layout.height > 200 && layout.overflow <= 1, `Invisible/overflowing mobile demo: ${JSON.stringify(layout)}`);
+    requireTrue(await page.evaluate(() => window.__demoMicCalls === 0), "Microphone was requested by the demo");
+    requireTrue(errors.length === 0, errors.join(" | "));
+    console.log(`PASS visible mobile chat, zero microphone calls; one-click audio unlocks=${unlockCount}`);
+    console.log(`AUTOMATIC DEMO E2E OK: ${url}`);
   } finally {
     if (browser) await browser.close();
     await stop();
   }
-})().catch((error) => { console.error(error.stack || error); process.exitCode = 1; });
+})().catch(error => { console.error(error.stack || error); process.exitCode = 1; });

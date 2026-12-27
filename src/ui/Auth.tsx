@@ -60,10 +60,7 @@ export function GateHero({ children, onStart }: { children: React.ReactNode; onS
           </li>
         ))}
       </ul>
-      <div
-        className="anim-rise mt-12 w-full max-w-2xl"
-        style={{ animationDelay: "420ms" }}
-      >
+      <div className="mt-12 w-full max-w-2xl">
         <DemoShowcase onStart={onStart} />
       </div>
       <p className="mt-6 text-[11px] text-[#9a958a]">
