@@ -1,4 +1,4 @@
-// Sidecar — the root component: picks WorkOS AuthKit or the device-mode flow
+// Close friend — the root component: picks WorkOS AuthKit or the device-mode flow
 // based on whether a WorkOS client id was baked in at build time.
 //
 // The screens live in src/ui/*: Landing (home), SessionView (a conversation),

@@ -222,10 +222,7 @@ export function AppShell({
         <div className="mx-auto flex h-16 w-full max-w-6xl items-center gap-2.5 px-4 sm:px-6">
           <BrandMark size={20} />
           <span className="text-[17px] font-extrabold tracking-tight text-[#101114]">
-            Sidecar
-          </span>
-          <span className="ml-1 hidden text-[13px] text-[#8a867c] sm:inline">
-            {t("旁白")}
+            Close friend
           </span>
           {!user ? (
             <div className="ml-auto flex items-center gap-2.5">

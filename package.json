@@ -62,7 +62,7 @@
   "main": "electron/main.cjs",
   "build": {
     "appId": "sh.buildbreak.sidecar",
-    "productName": "Sidecar",
+    "productName": "Close friend",
     "directories": {
       "output": "release"
     },

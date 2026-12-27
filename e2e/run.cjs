@@ -1,4 +1,4 @@
-// Sidecar end-to-end checks (headless Chrome via puppeteer-core).
+// Close friend end-to-end checks (headless Chrome via puppeteer-core).
 //
 //   npm run e2e        → live site: sign-in gate, demo, 中文 ↔ English toggle
 //   npm run e2e:full   → the above + a device-mode flow on a local vite server
@@ -129,6 +129,12 @@ async function checkGate() {
 
     const zhText = await bodyText(page);
     check("html lang is zh-CN", (await page.evaluate(() => document.documentElement.lang)) === "zh-CN");
+    const brand = await page.evaluate(() => ({
+      title: document.title,
+      description: document.querySelector('meta[name="description"]')?.getAttribute("content") || "",
+    }));
+    check("page title uses Close friend", brand.title.startsWith("Close friend"));
+    check("description uses Close friend", brand.description.includes("Close friend"));
     check("gate shows the WorkOS sign-in", zhText.includes("使用 WorkOS 登录") || zhText.includes("先不登录"));
     check("gate shows the prerecorded demo", zhText.includes("往下滑，看它和你说几句"));
     check("language toggle present", (await page.evaluate(() =>
@@ -149,6 +155,7 @@ async function checkGate() {
     check("html lang flips to en", enState.lang === "en", enState.lang);
     check("title is English", /companion|voice/i.test(enState.title), enState.title);
     check("preference stored", enState.stored === "en", String(enState.stored));
+    check("English title uses Close friend", enState.title.startsWith("Close friend"));
     check("gate copy is English", enText.includes("Sign in with WorkOS") && enText.includes("Try without an account"));
     check("demo copy is English", enText.includes("Scroll down. Watch a friendship unfold"));
     check(

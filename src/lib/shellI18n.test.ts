@@ -33,9 +33,19 @@ describe("electron shell strings", () => {
     expect(shell.shellStrings(undefined)).toBe(shell.SHELL_STRINGS.zh);
   });
 
+  it("uses Close friend as the product name in both shell languages", () => {
+    for (const strings of Object.values(shell.SHELL_STRINGS)) {
+      expect(strings.appName).toBe("Close friend");
+      expect(strings.windowTitle).toBe("Close friend");
+      expect(strings.notifyTitle).toBe("Close friend");
+      expect(strings.tagline).toContain("Close friend");
+      expect(strings.trayQuit).toContain("Close friend");
+    }
+  });
+
   it("format fills {0} placeholders", () => {
-    expect(shell.format(shell.SHELL_STRINGS.en.unread, 3)).toBe("Sidecar — 3 unread");
-    expect(shell.format(shell.SHELL_STRINGS.zh.unread, 2)).toBe("Sidecar 旁白 — 2 条未读");
+    expect(shell.format(shell.SHELL_STRINGS.en.unread, 3)).toBe("Close friend — 3 unread");
+    expect(shell.format(shell.SHELL_STRINGS.zh.unread, 2)).toBe("Close friend — 2 条未读");
     expect(shell.format(shell.SHELL_STRINGS.en.trayCapture, "Ctrl+Shift+Space")).toContain(
       "Ctrl+Shift+Space",
     );

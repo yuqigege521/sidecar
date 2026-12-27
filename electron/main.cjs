@@ -1,4 +1,4 @@
-// Sidecar 旁白 — Electron tray shell.
+// Close friend — Electron tray shell.
 //
 // The window is the same web app that runs at https://outgoing-mouse-31.convex.site
 // (same Convex backend), wrapped with desktop super-powers:

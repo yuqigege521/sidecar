@@ -123,7 +123,7 @@ export function Landing({
   return (
     <div className="mx-auto w-full max-w-5xl px-4 pb-28 pt-10 sm:px-6 sm:pt-16">
       <section className="anim-rise text-center">
-        <p className="eyebrow">Sidecar Studio</p>
+        <p className="eyebrow">Close friend Studio</p>
         <h1 className="display mt-3 text-[2.5rem] sm:text-6xl">
           {greeting}，{user.nickname}。
         </h1>

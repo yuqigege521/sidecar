@@ -27,8 +27,15 @@ describe("translate", () => {
     expect(translate("en", "最近 1 小时 {0} / {1} 次", 3, 120)).toBe(
       "Last hour 3 / 120",
     );
-    expect(translate("zh", "（{0}）Sidecar 旁白", 2)).toBe("（2）Sidecar 旁白");
+    expect(translate("zh", "（{0}）Close friend", 2)).toBe("（2）Close friend");
     expect(translate("en", "只有 {0} 和 {1}", "a")).toBe("只有 a 和 {1}");
+  });
+
+  it("uses Close friend as the product name in either language", () => {
+    expect(translate("en", "Close friend")).toBe("Close friend");
+    expect(translate("zh", "Close friend")).toBe("Close friend");
+    expect(translate("en", "Close friend — 看得见你屏幕的语音搭子")).toBe("Close friend — a voice companion that sees your screen");
+    expect(translate("en", "（{0}）Close friend", 4)).toBe("(4) Close friend");
   });
 
   it("falls back to the Chinese text when a key has no translation", () => {

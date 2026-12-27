@@ -29,18 +29,18 @@ export function formatClock(totalSeconds: number): string {
   return `${String(m).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
 }
 
-const BASE_TITLE = t("Sidecar 旁白 — 看得见你屏幕的语音搭子");
+const BASE_TITLE = t("Close friend — 看得见你屏幕的语音搭子");
 if (typeof document !== "undefined") document.title = BASE_TITLE;
 let unreadCount = 0;
 
 export function notifyBackground(text: string) {
   if (typeof document === "undefined" || !document.hidden) return;
   unreadCount += 1;
-  document.title = t("（{0}）Sidecar 旁白", unreadCount);
+  document.title = t("（{0}）Close friend", unreadCount);
   getDesktopBridge()?.setUnread?.(unreadCount);
   try {
     if (typeof Notification !== "undefined" && Notification.permission === "granted") {
-      new Notification(t("Sidecar 旁白"), { body: text.slice(0, 120), tag: "sidecar" });
+      new Notification(t("Close friend"), { body: text.slice(0, 120), tag: "sidecar" });
     }
   } catch {
     // Some browsers do not offer notifications.
